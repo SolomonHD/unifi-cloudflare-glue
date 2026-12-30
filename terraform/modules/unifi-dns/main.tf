@@ -29,7 +29,9 @@ locals {
   }
   duplicate_macs = [for mac, keys in local.keys_by_mac : mac if length(keys) > 1]
 
-  client_ips = { for mac, key in local.client_keys : mac => unifi_client.device[key].last_ip }
+  # Native imports evaluate this map while other client instances can be
+  # absent from state. A normal plan can still carry unknown IPs for new clients.
+  client_ips = { for mac, key in local.client_keys : mac => try(unifi_client.device[key].last_ip, null) }
   usable_client_ips = {
     for mac, ip in local.client_ips : mac => (
       can(cidrnetmask("${ip}/32")) && ip != "0.0.0.0" && ip != "255.255.255.255"
@@ -119,7 +121,7 @@ resource "unifi_dns_record" "cname_record" {
   site        = local.site
   name        = each.value.name
   record_type = "CNAME"
-  value       = unifi_dns_record.dns_record[each.value.device_name].name
+  value       = try(unifi_dns_record.dns_record[each.value.device_name].name, local.dns_records[each.value.device_name].name)
   enabled     = true
   ttl         = lookup(local.ttl_by_name, lower(trimsuffix(each.value.name, ".")), null)
 }

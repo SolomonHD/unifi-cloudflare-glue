@@ -330,6 +330,69 @@ commands and direct Wasabi writes as well as applies. The exact published
 consumer pins, an exclusive production checkpoint and a fresh full-root
 baseline remain required before the community-provider handoff.
 
+### Published pins and production gate result
+
+The operator confirmed a two-hour freeze for all other production state
+writes and authorized publication and cutover. The published consumer
+inputs were verified against the unchanged deployed KCL configuration.
+Both Dagger and KCL acquired each exact revision, and the real Dagger
+generators reproduced both deployed provider inputs byte for byte.
+
+| Candidate | Provider package | Immutable Dagger and KCL source |
+| --- | --- | --- |
+| Reservation-safe legacy fallback | `filipowm/unifi` `1.1.0-dns-registration.1`, GHCR `sha256:20683c0b43c871ca25d4f574301c0bb5aa20d43fdd310c77ddf24d44350c058b` | `7d4dc735a828c02989735751900daaa9629d71e4` |
+| Community handoff | `ubiquiti-community/unifi` `0.70.2-dns-registration.1`, GHCR `sha256:28f9ac111ebf726ce9b28d1b365c28c9ba42f2944bf374f2b52ef06f998a04f4` | `abdef02779efe26f9c6f58ae443fa3accb060e33` |
+
+Terraform 1.13.5 native state removal and import each advanced the serial
+by one on a disposable Wasabi key. Both commands released their state locks
+and the synthetic prefix was empty after cleanup. The production roots
+initialized against the exact existing backend without changing its
+generation. The Wasabi adapter uses the operator's write freeze and an
+exclusive local orchestrator, native command locks, and SHA-256 and ETag
+generation checks. All 709 local tests and seven KCL checks passed.
+
+Published legacy preview `928b2148-2ff3-4053-866a-0c1eb3603d26b` reproduced
+12 updates at serial 88 and released the Terraform lock. With the original
+bytes checkpointed and checksum verified, the guarded state-only
+normalization rebound five historical IDs to their verified canonical IDs
+and enabled DNS-only mode on six managed and cached legacy pairs, yielding
+serial 89. The full registered legacy preview
+`d4f58be3-ecc3-492b-acdc-c1eb3603d26b` returned one update. The coordinator
+reconciled all live objects and the fixed pilot lease, then restored the
+exact original serial-88 bytes under the owned native lock with a
+conditional write. No community remove or import command ran.
+
+A detached registered-consumer replay isolated the change to the A record
+for `dagger.sghd.io`. The controller still reported the approved enabled
+reservation and the same remembered IPv4 address. The pilot's active
+client row was absent and the legacy `stat/user` result had no IPv4 value.
+Its active-only lookup therefore lost the A-record input. Another cutover
+requires either an actual zero-drift baseline with that legacy lookup or
+a separately reviewed fallback read change. The production state was
+verified at serial 88 after the restore.
+
+The operator approved a narrower legacy read correction for clients whose
+verified active lookup has an empty IP. Legacy `1.1.0-dns-registration.2`
+uses the usable IPv4 from the exact canonical remembered-client detail in
+that case. It requires the same client ID, MAC and site and rejects
+conflicting listing data. A usable active IP takes precedence. The binary
+was rebuilt byte-for-byte, passed 22 TLS cases, and produced a zero-drift
+Terraform plan in an offline-client fixture. It is published at
+`ghcr.io/solomonhd/unifi-cloudflare-glue-provider@sha256:1dc18148f6e7edd52731f32e84312d776515ac7f2a7c27bbe939d0cec03bd8c4`
+with matched consumer feature source
+`d799eaa6f3a78aafe69f23bcee3a0121bd05067b`. The full published legacy
+preview of the normalized detached production generation showed zero
+drift with this source.
+
+The production-shaped read-only rehearsal exposed a community import graph
+edge when other configured client instances had yet to be imported.
+The module now permits a missing sibling during import while retaining
+the usable-IP precondition for an ordinary A-record plan. A staged CNAME
+keeps its configuration-derived FQDN when its corresponding A record is
+absent from the intermediate state. A full detached native import of the
+pilot client and its A record preserved all 25 Cloudflare and associated
+bindings and used only successful, scoped GETs.
+
 ## Goals / Non-Goals
 
 **Goals:**

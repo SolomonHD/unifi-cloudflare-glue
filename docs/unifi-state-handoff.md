@@ -124,6 +124,21 @@ Production requires a separately authorized backend adapter implementing the
 same ownership, version and lock contracts. It must prove writer exclusion
 across invocations, use authoritative backend version identifiers, qualify
 each command's actual lock, and fence restoration against newer versions.
-The disposable local adapter is scoped to the private rehearsal workspace.
-Production acceptance also requires the current consumer baseline and the
-matched full post-import plans documented by the OpenSpec change.
+The Wasabi adapter pairs the current production ETag with the exact state
+digest, lineage and serial. Use it only during a confirmed operator window
+excluding every other writer, including Terraform state commands and direct
+S3 writes. Its private workstation lock serializes cooperating invocations.
+Each remove or import takes the native Terraform lock. An exact restore
+acquires the native lock and requires a matching current ETag.
+
+Before normalization, encrypt the exact original snapshot and verify the
+controller identities against the approved configuration. The adapter
+accepts only the canonical IDs already verified by the cached lookups and
+DNS-only settings on the managed and cached legacy pairs. Check the
+full published legacy consumer plan after normalization, and retain an
+encrypted checkpoint of the qualified legacy generation before removing any
+legacy bindings. An unexpected delta stops the provider handoff.
+
+The matched full post-import consumer plan is the acceptance gate. Keep
+the window open until the provider/state and consumer pins agree or the
+operator has a reconciled recovery handoff.

@@ -506,18 +506,26 @@ def module_lifecycle(tf, controller):
     }
     assert all(row["enabled"] for row in controller.records.values())
 
-    # Re-import one positive and one controller-default TTL at their original addresses.
+    # Recover the client and DNS bindings while other instances are absent.
     records = {row["key"]: row for row in controller.records.values()}
     records["files.fixture.test"]["ttl"] = 0
+    before_import = json.dumps(controller.records, sort_keys=True), controller.client_writes.copy()
+    nas_client = 'module.dns.unifi_client.device["nas-0"]'
+    archive_client = 'module.dns.unifi_client.device["nas-1"]'
+    nas_record = 'module.dns.unifi_dns_record.dns_record["nas"]'
+    files_record = 'module.dns.unifi_dns_record.cname_record["nas-files.fixture.test"]'
+    tf.run("state", "rm", nas_client, archive_client, nas_record, files_record)
+    tf.run("import", "-input=false", nas_client, f"dns-registration:{DYNAMIC_MAC}")
+    tf.run("import", "-input=false", archive_client, f"dns-registration:{FIXED_MAC}")
+
+    # Exercise a controller-default alias TTL before the positive-TTL target
+    # is present in state. Both records retain their original addresses.
     for key, address in (
-        ("nas.fixture.test", 'module.dns.unifi_dns_record.dns_record["nas"]'),
-        (
-            "files.fixture.test",
-            'module.dns.unifi_dns_record.cname_record["nas-files.fixture.test"]',
-        ),
+        ("files.fixture.test", files_record),
+        ("nas.fixture.test", nas_record),
     ):
-        tf.run("state", "rm", address)
         tf.run("import", "-input=false", address, "default:" + records[key]["_id"])
+    assert (json.dumps(controller.records, sort_keys=True), controller.client_writes) == before_import
 
     # Equivalent caller MAC spellings preserve every resource address.
     devices[0]["nics"][0]["mac_address"] = DYNAMIC_MAC.replace(":", "").upper()
