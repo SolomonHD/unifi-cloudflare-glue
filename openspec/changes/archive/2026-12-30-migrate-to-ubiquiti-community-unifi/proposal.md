@@ -33,4 +33,4 @@ The normalized `filipowm/unifi` baseline is functional, but `ubiquiti-community/
 - The production migration changes Terraform ownership metadata but MUST make no remote DNS or client changes when desired and observed values already match.
 - Requires separately authorized production acceptance covering state effects and qualified provider read/import risk; no apply or merge before qualified feature acceptance and post-import zero drift. A plan label alone is not a read-only guarantee.
 - Downstream staged adoption is coordinated with `adopt-modernized-dns-dagger-workspace` in the consumer repository; adopting the execution-only foundation need not wait for this provider handoff.
-- Unlocks the deferred Portainer `rotate-high-risk-credentials` UniFi account break-out after the community-provider revision is published and consumed.
+- The Portainer `rotate-high-risk-credentials` UniFi sidecar account cutovers were completed independently on 2026-09-09. The [closeout record](tasks.md#closeout) links the cutover and migration acceptance evidence.

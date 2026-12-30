@@ -528,4 +528,4 @@ If authoritative evidence confirms no remote mutation and no conflicting state w
 
 - Retain exact package identity, guarded import behavior, TTL zero/null, site resolution, and offline `last_ip` qualification evidence for acceptance.
 - After qualified feature acceptance, separately review commit/push/merge/release, publish the accepted revision, and coordinate matched downstream Dagger/KCL production pins. Repeat guarded production plan acceptance from the published pin and retain sanitized evidence; do not merge unverified code.
-- Update the Portainer `rotate-high-risk-credentials` dependency only after the published provider revision is accepted by its consumer; preserve the two MCP sidecar break-outs and keep UniFi API-key rotation out of scope. Specification sync and archive remain separate lifecycle actions.
+- The [closeout checklist](tasks.md#closeout) records completion of both UniFi MCP sidecar account cutovers and acceptance of the published provider revision. Specification sync and archive remain separate lifecycle actions.
