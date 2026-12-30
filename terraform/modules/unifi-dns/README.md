@@ -16,7 +16,17 @@ The `unifi-dns` module provides infrastructure-as-code management for UniFi's lo
 | Name | Version |
 |------|---------|
 | terraform | >= 1.5.0 |
-| filipowm/unifi provider | ~> 1.1.0 |
+| filipowm/unifi provider | A 1.1.x build with `dns_registration_only` |
+
+This change's provider build is available as a [local candidate patch](../../providers/filipowm-unifi/dns-registration-only.patch). Registry v1.1.0 lacks the new mode and rejects this configuration at validation. Keep production deployment on hold until the corrected build is published and qualified against an isolated controller.
+
+## Client registration and DHCP
+
+Supply the same MAC, hostname and DNS aliases as before. The controller owns the fixed-mode flag, fixed address and network selection. For a remembered client, the provider verifies a unique site/MAC match and writes only the display name if it needs to change. For a confirmed unremembered client, it registers the MAC and display name, then looks up the current address. The primary A record follows the first interface's current address, and aliases continue to point to that primary hostname.
+
+Failed, ambiguous or incomplete identity reads stop the affected operation before a client write. If a write succeeds but the provider cannot confirm the result, reconcile the client's actual state before trying again. Removing the declaration removes the DNS records and leaves the client and reservation on the controller.
+
+For local verification, use the [loopback fixtures and candidate build instructions](../../fixtures/unifi-client-registration/README.md). Live qualification requires a remembered test client with a documented reservation and an active, unremembered test client. Use disposable Terraform state and run-specific DNS records, then verify cleanup and the restoration of both test clients' starting conditions.
 
 ## Provider Authentication
 

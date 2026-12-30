@@ -14,7 +14,14 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src/main"))
 
-from execution import CLOUDFLARE_QUERY, parse_api_response, plan_counts, prepare_root, selected_root
+from execution import (
+    CLOUDFLARE_QUERY,
+    parse_api_response,
+    plan_counts,
+    prepare_root,
+    require_complete_cloudflare_page,
+    selected_root,
+)
 
 
 @pytest.mark.parametrize(
@@ -81,6 +88,22 @@ def test_http_or_error_envelopes_fail_closed(status, body):
 
 def test_explicit_success_empty_result_is_valid_absence():
     assert parse_api_response('{"success":true,"result":[],"errors":[]}', 200, "cloudflare") == []
+
+
+@pytest.mark.parametrize("count", [0, 1])
+def test_complete_tunnel_page_can_omit_total_pages(count):
+    info = {"page": 1, "per_page": 1000, "count": count, "total_count": count}
+    require_complete_cloudflare_page(info, count)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [{"page": 2}, {"per_page": 0}, {"count": 2}, {"total_count": 2}, {"total_pages": 2}],
+)
+def test_incomplete_tunnel_page_never_counts_as_complete(overrides):
+    info = {"page": 1, "per_page": 1000, "count": 1, "total_count": 1} | overrides
+    with pytest.raises(ValueError, match="paginated or malformed"):
+        require_complete_cloudflare_page(info, 1)
 
 
 @pytest.mark.parametrize(

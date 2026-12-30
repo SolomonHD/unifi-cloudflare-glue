@@ -174,11 +174,43 @@ def parse_api_response(body: str, status: int, provider: str) -> list[dict]:
     return api_result(payload, provider)
 
 
+def require_complete_cloudflare_page(info: object, result_count: int) -> None:
+    """Reject pagination that cannot establish an exact count or absence."""
+    if info is None:
+        return
+    error = "Cloudflare API result is paginated or malformed"
+    if (
+        not isinstance(info, dict)
+        or type(info.get("total_count")) is not int
+        or info["total_count"] != result_count
+    ):
+        raise ValueError(error)
+    if "total_pages" in info:
+        if type(info["total_pages"]) is not int or info["total_pages"] not in (0, 1):
+            raise ValueError(error)
+        return
+    # The tunnel list can omit total_pages. The first page still has to
+    # contain the entire result within its declared capacity.
+    page = info.get("page")
+    per_page = info.get("per_page")
+    count = info.get("count")
+    if (
+        type(page) is not int
+        or page != 1
+        or type(per_page) is not int
+        or per_page <= 0
+        or type(count) is not int
+        or count != result_count
+        or count > per_page
+    ):
+        raise ValueError(error)
+
+
 CLOUDFLARE_QUERY = r"""
 import json, os, sys
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
-from execution import parse_api_response
+from execution import parse_api_response, require_complete_cloudflare_page
 
 def query(path, params):
     request = Request(
@@ -190,15 +222,7 @@ def query(path, params):
         if len(body) > 8 * 1024 * 1024:
             raise ValueError("API response exceeded limit")
         result = parse_api_response(body, response.status, "cloudflare")
-        # A paged partial result cannot establish an exact count or absence.
-        info = json.loads(body).get("result_info")
-        if info is not None:
-            if (not isinstance(info, dict)
-                or type(info.get("total_pages")) is not int
-                or info["total_pages"] not in (0, 1)
-                or type(info.get("total_count")) is not int
-                or info["total_count"] != len(result)):
-                raise ValueError("API result is paginated or malformed")
+        require_complete_cloudflare_page(json.loads(body).get("result_info"), len(result))
         return result
 
 try:

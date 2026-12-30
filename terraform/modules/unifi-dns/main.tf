@@ -108,6 +108,7 @@ locals {
 
 # Register or adopt every normalized MAC before querying its current IP. Network
 # 10.x can report UnknownUser for active clients that are not yet remembered.
+# The provider's DNS registration mode keeps DHCP settings controller-owned.
 resource "unifi_user" "device" {
   for_each = local.mac_lookup_map
 
@@ -116,6 +117,7 @@ resource "unifi_user" "device" {
   site                   = local.effective_config.site
   allow_existing         = true
   skip_forget_on_destroy = true
+  dns_registration_only  = true
 }
 
 # Read the registered client after resource adoption. The explicit dependency is
@@ -123,9 +125,10 @@ resource "unifi_user" "device" {
 data "unifi_user" "device" {
   for_each = local.mac_lookup_map
 
-  site       = local.effective_config.site
-  mac        = each.value.mac_normalized
-  depends_on = [unifi_user.device]
+  site                  = local.effective_config.site
+  mac                   = each.value.mac_normalized
+  dns_registration_only = true
+  depends_on            = [unifi_user.device]
 }
 
 # ==============================================================================

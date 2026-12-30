@@ -37,6 +37,7 @@ def test_clients_are_adopted_and_retained_on_destroy() -> None:
     assert "mac                    = each.value.mac_normalized" in resource
     assert "allow_existing         = true" in resource
     assert "skip_forget_on_destroy = true" in resource
+    assert "dns_registration_only  = true" in resource
 
 
 def test_client_read_explicitly_depends_on_registration() -> None:
@@ -44,8 +45,9 @@ def test_client_read_explicitly_depends_on_registration() -> None:
     lookup = _hcl_block(source, "data", "unifi_user", "device")
 
     assert "for_each = local.mac_lookup_map" in lookup
-    assert "mac        = each.value.mac_normalized" in lookup
-    assert "depends_on = [unifi_user.device]" in lookup
+    assert "mac                   = each.value.mac_normalized" in lookup
+    assert "dns_registration_only = true" in lookup
+    assert "depends_on            = [unifi_user.device]" in lookup
 
 
 def test_dns_keys_remain_static_while_ip_uses_dependent_read() -> None:
@@ -74,6 +76,7 @@ def test_disposable_fixture_is_confined_to_safe_namespace() -> None:
     assert 'endswith(each.value.name, ".${local.sandbox_zone}")' in source
     assert "sghd.io" not in source
     assert "mac_address" not in source
+    assert '"unifi_user"' not in source
     assert "cloudflare" not in source.lower()
 
 

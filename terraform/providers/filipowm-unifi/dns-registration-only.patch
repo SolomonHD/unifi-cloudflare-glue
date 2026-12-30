@@ -1,0 +1,325 @@
+diff --git a/internal/provider/user/data_user.go b/internal/provider/user/data_user.go
+index c6eea07..a9b9fab 100644
+--- a/internal/provider/user/data_user.go
++++ b/internal/provider/user/data_user.go
+@@ -4,6 +4,7 @@
+ 	"context"
+ 	"strings"
+ 
++	"github.com/filipowm/go-unifi/unifi"
+ 	"github.com/filipowm/terraform-provider-unifi/internal/provider/base"
+ 	"github.com/filipowm/terraform-provider-unifi/internal/provider/utils"
+ 
+@@ -32,6 +33,11 @@ func DataUser() *schema.Resource {
+ 				DiffSuppressFunc: utils.MacDiffSuppressFunc,
+ 				ValidateFunc:     validation.StringMatch(utils.MacAddressRegexp, "Mac address is invalid"),
+ 			},
++			"dns_registration_only": {
++				Description: "Require a verified, unique client identity before reading the current address.",
++				Type:        schema.TypeBool,
++				Optional:    true,
++			},
+ 
+ 			// read-only / computed
+ 			"id": {
+@@ -104,6 +110,16 @@ func dataUserRead(ctx context.Context, d *schema.ResourceData, meta interface{})
+ 		site = c.Site
+ 	}
+ 	mac, _ := d.Get("mac").(string)
++	if d.Get("dns_registration_only").(bool) {
++		client, err := dnsClientTarget{site: site, mac: mac}.lookup(ctx, c)
++		if err != nil {
++			return diag.FromErr(err)
++		}
++		if client == nil {
++			return diag.Errorf("UniFi client %s on site %s was not found", mac, site)
++		}
++		return dataUserSetResourceData(client, d, site)
++	}
+ 
+ 	macResp, err := c.GetUserByMAC(ctx, site, strings.ToLower(mac))
+ 	if err != nil {
+@@ -118,6 +134,10 @@ func dataUserRead(ctx context.Context, d *schema.ResourceData, meta interface{})
+ 	// for some reason the IP address is only on this endpoint, so issue another request
+ 
+ 	resp.IP = macResp.IP
++	return dataUserSetResourceData(resp, d, site)
++}
++
++func dataUserSetResourceData(resp *unifi.User, d *schema.ResourceData, site string) diag.Diagnostics {
+ 	fixedIP := ""
+ 	if resp.UseFixedIP {
+ 		fixedIP = resp.FixedIP
+diff --git a/internal/provider/user/resource_user.go b/internal/provider/user/resource_user.go
+index 33946aa..b453f5e 100644
+--- a/internal/provider/user/resource_user.go
++++ b/internal/provider/user/resource_user.go
+@@ -113,6 +113,15 @@ func ResourceUser() *schema.Resource {
+ 				Type:     schema.TypeString,
+ 				Optional: true,
+ 			},
++			"dns_registration_only": {
++				Description: "Register or adopt the client by MAC and manage only its display name. Existing client settings, including DHCP reservations, are controller-owned. A client registered in this mode is retained on destroy.",
++				Type:        schema.TypeBool,
++				Optional:    true,
++				ConflictsWith: []string{
++					"fixed_ip", "network_id", "user_group_id", "note", "blocked",
++					"dev_id_override", "local_dns_record",
++				},
++			},
+ 
+ 			// these are "meta" attributes that control TF UX
+ 			"allow_existing": {
+@@ -153,6 +162,9 @@ func resourceUserCreate(ctx context.Context, d *schema.ResourceData, meta interf
+ 	if !ok {
+ 		return diag.Errorf("unexpected meta type: %T", meta)
+ 	}
++	if d.Get("dns_registration_only").(bool) {
++		return writeDNSClient(ctx, c, d, true)
++	}
+ 
+ 	req := resourceUserGetResourceData(d)
+ 
+@@ -303,6 +315,9 @@ func resourceUserRead(ctx context.Context, d *schema.ResourceData, meta interfac
+ 	if !ok {
+ 		return diag.Errorf("unexpected meta type: %T", meta)
+ 	}
++	if d.Get("dns_registration_only").(bool) {
++		return readDNSClient(ctx, c, d)
++	}
+ 
+ 	id := d.Id()
+ 
+@@ -342,6 +357,9 @@ func resourceUserUpdate(ctx context.Context, d *schema.ResourceData, meta interf
+ 	if !ok {
+ 		return diag.Errorf("unexpected meta type: %T", meta)
+ 	}
++	if d.Get("dns_registration_only").(bool) {
++		return writeDNSClient(ctx, c, d, false)
++	}
+ 
+ 	site, _ := d.Get("site").(string)
+ 	if site == "" {
+@@ -408,7 +426,7 @@ func resourceUserDelete(ctx context.Context, d *schema.ResourceData, meta interf
+ 
+ 	id := d.Id()
+ 
+-	if skip, _ := d.Get("skip_forget_on_destroy").(bool); skip {
++	if d.Get("dns_registration_only").(bool) || d.Get("skip_forget_on_destroy").(bool) {
+ 		return nil
+ 	}
+ 
+diff --git a/internal/provider/user/resource_user_dns.go b/internal/provider/user/resource_user_dns.go
+new file mode 100644
+index 0000000..95eadab
+--- /dev/null
++++ b/internal/provider/user/resource_user_dns.go
+@@ -0,0 +1,208 @@
++package user
++
++import (
++	"context"
++	"fmt"
++	"net"
++	"regexp"
++
++	"github.com/filipowm/go-unifi/unifi"
++	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
++	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
++
++	"github.com/filipowm/terraform-provider-unifi/internal/provider/base"
++)
++
++var dnsClientPathSegment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
++
++type dnsClientTarget struct {
++	site string
++	mac  string
++}
++
++type dnsClientResponse[T any] struct {
++	Meta struct {
++		RC string `json:"rc"`
++	} `json:"meta"`
++	Data []T `json:"data"`
++}
++
++type dnsClientName struct {
++	Name string `json:"name"`
++}
++
++type dnsClientRegistration struct {
++	MAC string `json:"mac"`
++	dnsClientName
++}
++
++func normalizeDNSClientMAC(value string) string {
++	mac, err := net.ParseMAC(value)
++	if err != nil || len(mac) != 6 {
++		return ""
++	}
++	return mac.String()
++}
++
++func (target dnsClientTarget) failure(reason string) error {
++	return fmt.Errorf("UniFi client %s on site %s: %s", normalizeDNSClientMAC(target.mac), target.site, reason)
++}
++
++func (target dnsClientTarget) read(ctx context.Context, c *base.Client, path, reason string) ([]unifi.User, error) {
++	var result dnsClientResponse[unifi.User]
++	err := c.Get(ctx, "s/"+target.site+"/"+path, nil, &result)
++	if err != nil || result.Meta.RC != "ok" || result.Data == nil {
++		return nil, target.failure(reason)
++	}
++	return result.Data, nil
++}
++
++// Only a successful, complete remembered-client listing can establish absence.
++// stat/user alone conflates no result with ambiguity and can fail for an
++// active client before it is remembered.
++func (target dnsClientTarget) lookup(ctx context.Context, c *base.Client) (*unifi.User, error) {
++	mac := normalizeDNSClientMAC(target.mac)
++	if mac == "" || !dnsClientPathSegment.MatchString(target.site) {
++		return nil, fmt.Errorf("invalid UniFi client MAC or site")
++	}
++	users, err := target.read(ctx, c, "rest/user", "remembered client lookup failed")
++	if err != nil {
++		return nil, err
++	}
++	var match *unifi.User
++	for i := range users {
++		candidate := &users[i]
++		candidateMAC := normalizeDNSClientMAC(candidate.MAC)
++		if candidateMAC == "" {
++			return nil, target.failure("remembered client lookup returned an invalid MAC")
++		}
++		if candidateMAC != mac {
++			continue
++		}
++		if match != nil {
++			return nil, target.failure("remembered client lookup is ambiguous")
++		}
++		match = candidate
++	}
++	if match == nil {
++		return nil, nil
++	}
++	if !dnsClientPathSegment.MatchString(match.ID) || match.SiteID == "" {
++		return nil, target.failure("remembered client identity is incomplete")
++	}
++	saved, err := target.read(ctx, c, "rest/user/"+match.ID, "saved client lookup failed")
++	if err != nil {
++		return nil, err
++	}
++	current, err := target.read(ctx, c, "stat/user/"+mac, "current client lookup failed")
++	if err != nil {
++		return nil, err
++	}
++	if !matchesDNSClient(saved, match, mac) || !matchesDNSClient(current, match, mac) {
++		return nil, target.failure("client identity could not be verified")
++	}
++	saved[0].MAC = mac
++	saved[0].IP = current[0].IP
++	return &saved[0], nil
++}
++
++func matchesDNSClient(users []unifi.User, match *unifi.User, mac string) bool {
++	return len(users) == 1 && users[0].ID == match.ID &&
++		users[0].SiteID == match.SiteID && normalizeDNSClientMAC(users[0].MAC) == mac
++}
++
++func dnsTargetFromState(c *base.Client, d *schema.ResourceData) dnsClientTarget {
++	site := d.Get("site").(string)
++	if site == "" {
++		site = c.Site
++	}
++	return dnsClientTarget{site: site, mac: d.Get("mac").(string)}
++}
++
++func setDNSClientState(d *schema.ResourceData, target dnsClientTarget, client *unifi.User) diag.Diagnostics {
++	d.SetId(client.ID)
++	// Clear former managed settings from state when adopting DNS-only mode.
++	// The controller response supplies only the values this mode uses.
++	return resourceUserSetResourceData(&unifi.User{
++		MAC: client.MAC, Name: client.Name, Hostname: client.Hostname, IP: client.IP,
++	}, d, target.site)
++}
++
++func readDNSClient(ctx context.Context, c *base.Client, d *schema.ResourceData) diag.Diagnostics {
++	target := dnsTargetFromState(c, d)
++	client, err := target.lookup(ctx, c)
++	if err != nil {
++		return diag.FromErr(err)
++	}
++	if client == nil {
++		d.SetId("")
++		return nil
++	}
++	if client.ID != d.Id() {
++		return diag.FromErr(target.failure("client ID no longer matches Terraform state"))
++	}
++	return setDNSClientState(d, target, client)
++}
++
++func writeDNSClient(ctx context.Context, c *base.Client, d *schema.ResourceData, create bool) diag.Diagnostics {
++	target := dnsTargetFromState(c, d)
++	client, err := target.lookup(ctx, c)
++	if err != nil {
++		return diag.FromErr(err)
++	}
++	name := dnsClientName{Name: d.Get("name").(string)}
++	var id string
++	if client == nil {
++		if !create {
++			return diag.FromErr(target.failure("managed client no longer exists"))
++		}
++		id, err = target.register(ctx, c, name)
++		if err != nil {
++			return diag.FromErr(err)
++		}
++	} else {
++		if create && !d.Get("allow_existing").(bool) {
++			return diag.FromErr(target.failure("client exists and adoption is disabled"))
++		}
++		if !create && client.ID != d.Id() {
++			return diag.FromErr(target.failure("client ID no longer matches Terraform state"))
++		}
++		if client.Name == name.Name {
++			return setDNSClientState(d, target, client)
++		}
++		id = client.ID
++		// The payload type has no lease, network or other controller-owned fields.
++		err := c.Put(ctx, "s/"+target.site+"/rest/user/"+id, name, nil)
++		if err != nil {
++			return diag.FromErr(target.failure("name update outcome could not be verified"))
++		}
++	}
++	client, err = target.lookup(ctx, c)
++	if err != nil || client == nil || client.ID != id || client.Name != name.Name {
++		return diag.FromErr(target.failure("client write outcome could not be verified"))
++	}
++	return setDNSClientState(d, target, client)
++}
++
++func (target dnsClientTarget) register(ctx context.Context, c *base.Client, name dnsClientName) (string, error) {
++	type object struct {
++		Data dnsClientRegistration `json:"data"`
++	}
++	mac := normalizeDNSClientMAC(target.mac)
++	request := struct {
++		Objects []object `json:"objects"`
++	}{Objects: []object{{Data: dnsClientRegistration{MAC: mac, dnsClientName: name}}}}
++	var result dnsClientResponse[dnsClientResponse[unifi.User]]
++	err := c.Post(ctx, "s/"+target.site+"/group/user", request, &result)
++	// A concurrent registration can race the absence check. Do not fall back
++	// to updating an existing client on a failed or uncertain create response.
++	if err != nil || result.Meta.RC != "ok" || len(result.Data) != 1 ||
++		result.Data[0].Meta.RC != "ok" || len(result.Data[0].Data) != 1 {
++		return "", target.failure("registration outcome could not be verified")
++	}
++	client := result.Data[0].Data[0]
++	if normalizeDNSClientMAC(client.MAC) != mac || !dnsClientPathSegment.MatchString(client.ID) {
++		return "", target.failure("registration returned an unexpected client identity")
++	}
++	return client.ID, nil
++}
