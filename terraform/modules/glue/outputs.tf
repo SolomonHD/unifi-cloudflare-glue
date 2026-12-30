@@ -23,7 +23,7 @@ output "unifi_device_ips" {
 }
 
 output "unifi_missing_devices" {
-  description = "List of MAC addresses not found in the UniFi Controller (empty if unifi not deployed)"
+  description = "List of MAC addresses with an unavailable or unusable last_ip (empty if unifi not deployed)"
   value       = length(module.unifi_dns) > 0 ? module.unifi_dns[0].missing_devices : []
 }
 

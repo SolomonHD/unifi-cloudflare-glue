@@ -21,8 +21,8 @@ output "cname_records" {
   value = {
     for key, record in unifi_dns_record.cname_record : key => {
       name   = record.name
-      type   = record.type
-      target = record.record
+      type   = record.record_type
+      target = record.value
     }
   }
 }
@@ -32,8 +32,8 @@ output "cname_records" {
 # ==============================================================================
 
 output "device_ips" {
-  description = "Map of MAC address to assigned IP address (only includes found devices)"
-  value       = { for mac, info in local.found_macs : mac => info.ip }
+  description = "Map of normalized MAC address to usable last-known IPv4 address"
+  value       = local.found_macs
 }
 
 # ==============================================================================
@@ -41,7 +41,7 @@ output "device_ips" {
 # ==============================================================================
 
 output "missing_devices" {
-  description = "List of MAC addresses not found in the UniFi Controller (these devices were skipped)"
+  description = "List of normalized MAC addresses with an unavailable or unusable last_ip"
   value       = local.missing_macs_unique
 }
 
@@ -66,22 +66,14 @@ output "summary" {
     devices_found   = length(local.found_macs)
     devices_missing = length(local.missing_macs_unique)
     duplicate_macs  = length(local.duplicate_macs) > 0 ? local.duplicate_macs : []
-    warnings        = length(local.missing_macs_unique) > 0 ? ["Some MAC addresses were not found in UniFi Controller"] : []
+    warnings        = length(local.missing_macs_unique) > 0 ? ["Some UniFi clients have no usable last_ip"] : []
   }
 }
 
 # ==============================================================================
 # Service CNAMEs Reference
 # ==============================================================================
-# The filipowm/unifi provider supports DNS records including CNAMEs.
-# These are now created as actual DNS records instead of just being tracked.
-
 output "service_cnames_created" {
-  description = "Service CNAMEs from configuration that were created as DNS records"
-  value = flatten([
-    for device in local.effective_config.devices : concat(
-      coalesce(device.service_cnames, []),
-      flatten([for nic in device.nics : coalesce(nic.service_cnames, [])])
-    )
-  ])
+  description = "Service CNAMEs from configuration managed as DNS records"
+  value       = [for record in local.cname_records : record.name]
 }

@@ -73,9 +73,16 @@ variable "unifi_insecure" {
 # ==============================================================================
 
 variable "strict_mode" {
-  description = "If true, the module will fail if any MAC addresses are not found in UniFi. If false, missing MACs will be tracked in missing_devices output."
+  description = "Require a usable last_ip for every configured NIC. A primary A record always requires a usable IPv4 address."
   type        = bool
   default     = false
+}
+
+variable "dns_ttl_seconds" {
+  description = "Optional per-record UniFi DNS TTLs in seconds by FQDN. Omit an entry or use zero for the controller default."
+  type        = map(number)
+  default     = {}
+  nullable    = false
 }
 
 # ==============================================================================

@@ -28,6 +28,7 @@ except ImportError:
 try:
     from .execution import (
         CLOUDFLARE_QUERY,
+        COMMUNITY_PROVIDER_VERSION,
         UNIFI_PREFIX_QUERY,
         PhaseFailure,
         live_exec,
@@ -37,6 +38,7 @@ try:
         terraform_runtime,
         validate_run_label,
         validate_unifi_auth,
+        with_community_provider_mirror,
     )
     from .toolchains import (
         DEFAULT_KCL_VERSION,
@@ -47,6 +49,7 @@ try:
 except ImportError:
     from execution import (  # type: ignore[no-redef,import-not-found]
         CLOUDFLARE_QUERY,
+        COMMUNITY_PROVIDER_VERSION,
         UNIFI_PREFIX_QUERY,
         PhaseFailure,
         live_exec,
@@ -56,6 +59,7 @@ except ImportError:
         terraform_runtime,
         validate_run_label,
         validate_unifi_auth,
+        with_community_provider_mirror,
     )
     from toolchains import (  # type: ignore[no-redef,import-not-found]
         DEFAULT_KCL_VERSION,
@@ -606,6 +610,9 @@ provider "unifi" {{}}
         cache_buster: Annotated[
             str, Doc("Optional non-secret run label, at most 80 letters/digits/._-; not freshness")
         ] = "",
+        unifi_provider_package: Annotated[
+            Optional[dagger.File], Doc("Qualified Linux amd64 UniFi provider ZIP from GHCR")
+        ] = None,
     ) -> str:
         """
         Deploy UniFi DNS and/or Cloudflare Tunnels using one Terraform operation.
@@ -649,6 +656,7 @@ provider "unifi" {{}}
             state_scope: Existing root ownership, matching the selected flags
             state_dir: Unsupported for effects; retained only for explicit rejection
             cache_buster: Optional bounded non-secret label, not cache correctness
+            unifi_provider_package: Verified Linux amd64 UniFi provider ZIP from GHCR
 
         Returns:
             Bounded success summary and operation identity. Failures raise sanitized
@@ -664,6 +672,7 @@ provider "unifi" {{}}
                 --cloudflare-account-id=xxx \\
                 --zone-name=example.com \\
                 --unifi-api-key=env://UNIFI_API_KEY \\
+                --unifi-provider-package="$UNIFI_PROVIDER_PACKAGE" \\
                 --state-scope=full --backend-type=s3 \\
                 --backend-config-file=env://TF_BACKEND_CONFIG \\
                 --backend-config-format=hcl
@@ -805,7 +814,11 @@ provider "unifi" {{}}
         # Prepare the same root and sibling layout used by plan and destroy.
         try:
             ctr, workdir = prepare_root(
-                dagger.dag, terraform_image(terraform_version), module_path, backend_type
+                dagger.dag,
+                terraform_image(terraform_version),
+                module_path,
+                backend_type,
+                unifi_provider_package,
             )
             ctr = ctr.with_env_variable("OPERATION_ID", operation_id)
         except Exception as e:
@@ -885,6 +898,8 @@ provider "unifi" {{}}
 
         # Run terraform init
         init_cmd = ["terraform", "init"]
+        if module_path != "cloudflare-tunnel":
+            init_cmd.append("-lockfile=readonly")
         if backend_config_file is not None:
             init_cmd.extend([f"-backend-config={BACKEND_SECRET_PATH}"])
 
@@ -1005,6 +1020,7 @@ provider "unifi" {{}}
             dagger_cmd_parts = [
                 'dagger --engine "$DAGGER_ENGINE" api call -m . get-tunnel-secrets \\',
                 "    --source='<module-source>' \\",
+                "    --unifi-provider-package='<provider-zip>' \\",
                 "    --protected-disclosure \\",
                 f"    --cloudflare-token=env://CF_TOKEN \\",
                 f"    --cloudflare-account-id={cloudflare_account_id} \\",
@@ -1098,6 +1114,9 @@ provider "unifi" {{}}
         cache_buster: Annotated[
             str, Doc("Optional non-secret run label, at most 80 letters/digits/._-; not freshness")
         ] = "",
+        unifi_provider_package: Annotated[
+            Optional[dagger.File], Doc("Qualified Linux amd64 UniFi provider ZIP from GHCR")
+        ] = None,
     ) -> dagger.Directory:
         """
         Generate Terraform plans for UniFi DNS and/or Cloudflare Tunnel configurations.
@@ -1142,6 +1161,7 @@ provider "unifi" {{}}
             state_dir: Protected read-only state snapshot, mutually exclusive with remote backend
             sensitive_artifacts: Explicitly include raw Terraform plan artifacts
             cache_buster: Optional bounded non-secret label; freshness is automatic
+            unifi_provider_package: Verified Linux amd64 UniFi provider ZIP from GHCR
 
         Returns:
             Directory containing plan.txt and plan-summary.txt by default. Review
@@ -1158,6 +1178,7 @@ provider "unifi" {{}}
                 --cloudflare-account-id=xxx \\
                 --zone-name=example.com \\
                 --unifi-api-key=env://UNIFI_API_KEY \\
+                --unifi-provider-package="$UNIFI_PROVIDER_PACKAGE" \\
                 --state-scope=full --backend-type=s3 \\
                 --backend-config-file=env://TF_BACKEND_CONFIG \\
                 --backend-config-format=hcl \\
@@ -1279,7 +1300,11 @@ provider "unifi" {{}}
         # Phase 2: Plan Generation using combined Terraform module
         try:
             ctr, workdir = prepare_root(
-                dagger.dag, terraform_image(terraform_version), module_path, backend_type
+                dagger.dag,
+                terraform_image(terraform_version),
+                module_path,
+                backend_type,
+                unifi_provider_package,
             )
             ctr = ctr.with_env_variable("OPERATION_ID", operation_id)
 
@@ -1354,6 +1379,8 @@ provider "unifi" {{}}
 
             # Run terraform init
             init_cmd = ["terraform", "init"]
+            if module_path != "cloudflare-tunnel":
+                init_cmd.append("-lockfile=readonly")
             if backend_config_file is not None:
                 init_cmd.extend([f"-backend-config={BACKEND_SECRET_PATH}"])
 
@@ -1524,6 +1551,9 @@ Notes
         cache_buster: Annotated[
             str, Doc("Optional non-secret run label, at most 80 letters/digits/._-; not freshness")
         ] = "",
+        unifi_provider_package: Annotated[
+            Optional[dagger.File], Doc("Qualified Linux amd64 UniFi provider ZIP from GHCR")
+        ] = None,
     ) -> str:
         """
         Destroy resources in the existing selected remote-state root.
@@ -1562,6 +1592,7 @@ Notes
             state_scope: Existing root ownership, matching the selected flags
             state_dir: Unsupported for effects; retained only for explicit rejection
             cache_buster: Optional bounded non-secret label; freshness is automatic
+            unifi_provider_package: Verified Linux amd64 UniFi provider ZIP from GHCR
 
         Returns:
             Bounded success summary and operation identity. Failures raise sanitized
@@ -1577,6 +1608,7 @@ Notes
                 --cloudflare-account-id=xxx \\
                 --zone-name=example.com \\
                 --unifi-api-key=env://UNIFI_API_KEY \\
+                --unifi-provider-package="$UNIFI_PROVIDER_PACKAGE" \\
                 --state-scope=full --backend-type=s3 \\
                 --backend-config-file=env://TF_BACKEND_CONFIG \\
                 --backend-config-format=hcl
@@ -1718,7 +1750,11 @@ Notes
         # Prepare the same root and sibling layout used by plan and deploy.
         try:
             ctr, workdir = prepare_root(
-                dagger.dag, terraform_image(terraform_version), module_path, backend_type
+                dagger.dag,
+                terraform_image(terraform_version),
+                module_path,
+                backend_type,
+                unifi_provider_package,
             )
             ctr = ctr.with_env_variable("OPERATION_ID", operation_id)
         except Exception as e:
@@ -1798,6 +1834,8 @@ Notes
 
         # Run terraform init
         init_cmd = ["terraform", "init"]
+        if module_path != "cloudflare-tunnel":
+            init_cmd.append("-lockfile=readonly")
         if backend_config_file is not None:
             init_cmd.extend([f"-backend-config={BACKEND_SECRET_PATH}"])
 
@@ -1966,6 +2004,7 @@ Notes
         unifi_password: Optional[Secret],
         terraform_version: str,
         deadline: float,
+        unifi_provider_package: dagger.File | None = None,
     ) -> bool:
         """Query the provider's DNS data source for an externally visible record."""
         if unifi_api_key is not None:
@@ -1984,8 +2023,8 @@ Notes
         validation_hcl = f"""terraform {{
   required_providers {{
     unifi = {{
-      source  = "filipowm/unifi"
-      version = "~> 1.1.0"
+      source  = "ubiquiti-community/unifi"
+      version = "= {COMMUNITY_PROVIDER_VERSION}"
     }}
   }}
 }}
@@ -2008,6 +2047,13 @@ output "record_id" {{
             .with_directory("/validation", validation_dir)
             .with_workdir("/validation")
         )
+        container = with_community_provider_mirror(container, unifi_provider_package)
+        container = container.with_file(
+            "/validation/.terraform.lock.hcl",
+            dagger.dag.current_module()
+            .source()
+            .file("terraform/modules/unifi-dns/.terraform.lock.hcl"),
+        )
         container = self._with_unifi_provider_environment(
             container,
             unifi_url,
@@ -2018,7 +2064,9 @@ output "record_id" {{
             unifi_password,
         )
         try:
-            container = live_exec(container, ["terraform", "init", "-input=false"])
+            container = live_exec(
+                container, ["terraform", "init", "-input=false", "-lockfile=readonly"]
+            )
             await _before_deadline(container.stdout(), deadline)
             container = live_exec(
                 container, ["terraform", "apply", "-refresh-only", "-auto-approve", "-input=false"]
@@ -2399,6 +2447,9 @@ output "record_id" {{
             str, Doc("Reviewed immutable Terraform release")
         ] = DEFAULT_TERRAFORM_VERSION,
         kcl_version: Annotated[str, Doc("Reviewed KCL release")] = DEFAULT_KCL_VERSION,
+        unifi_provider_package: Annotated[
+            Optional[dagger.File], Doc("Qualified Linux amd64 UniFi provider ZIP from GHCR")
+        ] = None,
     ) -> str:
         """
         Run integration test creating ephemeral DNS resources with real APIs.
@@ -2428,6 +2479,7 @@ output "record_id" {{
             validate_connectivity: Whether to test actual HTTP connectivity
             test_timeout: Timeout for test operations (e.g., 5m)
             cache_buster: Optional bounded non-secret label; live freshness is automatic
+            unifi_provider_package: Verified Linux amd64 UniFi provider ZIP from GHCR
             wait_before_cleanup: Seconds to wait between validation and cleanup.
                 Allows manual verification of created resources before they are destroyed.
             test_mac_address: MAC address for the test device. This MAC must exist in your
@@ -2446,6 +2498,7 @@ output "record_id" {{
                 --cloudflare-token=env://CF_TOKEN \\
                 --cloudflare-account-id=xxx \\
                 --unifi-api-key=env://UNIFI_API_KEY \\
+                --unifi-provider-package="$UNIFI_PROVIDER_PACKAGE" \\
                 --unifi-url=https://unifi.local:8443 \\
                 --api-url=https://unifi.local:8443 \\
                 --test-mac-address=de:ad:be:ef:12:34
@@ -2479,6 +2532,16 @@ output "record_id" {{
         primary_failure: Optional[str] = None
         cleanup_ledger: list[dict[str, object]] = []
         effect_unknown = False
+        unifi_runtime = with_community_provider_mirror(
+            dagger.dag.container().from_(terraform_image(terraform_version)),
+            unifi_provider_package,
+        )
+        try:
+            await _before_deadline(unifi_runtime.stdout(), operation_deadline)
+        except Exception as error:
+            raise RuntimeError(
+                _safe_exec_error("UniFi provider package verification", error)
+            ) from None
 
         # Generate random test ID
         test_id = self._generate_test_id()
@@ -2666,7 +2729,7 @@ output "record_id" {{
             unifi_dir = dagger.dag.directory().with_new_file("unifi.json", unifi_json)
 
             # Create Terraform container following deploy_unifi() pattern
-            unifi_ctr = dagger.dag.container().from_(terraform_image(terraform_version))
+            unifi_ctr = unifi_runtime
 
             # Mount UniFi config at /workspace
             unifi_ctr = unifi_ctr.with_directory("/workspace", unifi_dir)
@@ -2715,7 +2778,7 @@ output "record_id" {{
 
             # Execute terraform init
             try:
-                unifi_ctr = live_exec(unifi_ctr, ["terraform", "init"])
+                unifi_ctr = live_exec(unifi_ctr, ["terraform", "init", "-lockfile=readonly"])
                 init_result = await _before_deadline(unifi_ctr.stdout(), operation_deadline)
                 report_lines.append("  ✓ Terraform init completed")
             except dagger.ExecError as e:
@@ -2862,6 +2925,7 @@ output "record_id" {{
                     unifi_password,
                     terraform_version,
                     operation_deadline,
+                    unifi_provider_package,
                 )
                 if unifi_exists:
                     report_lines.append(f"  ✓ UniFi DNS validated: {unifi_hostname}")
@@ -2934,9 +2998,7 @@ output "record_id" {{
                 if any(entry["provider"] == "unifi" for entry in cleanup_ledger):
                     report_lines.append("  Cleaning up UniFi resources (reverse order)...")
                     try:
-                        unifi_first_ctr = dagger.dag.container().from_(
-                            terraform_image(terraform_version)
-                        )
+                        unifi_first_ctr = unifi_runtime
                         unifi_first_ctr = unifi_first_ctr.with_directory("/workspace", unifi_dir)
                         try:
                             tf_module = source.directory("terraform/modules/unifi-dns")
@@ -2975,7 +3037,8 @@ output "record_id" {{
                             unifi_password,
                         ).with_workdir("/module")
                         unifi_first_ctr = live_exec(
-                            unifi_first_ctr, ["terraform", "init", "-input=false"]
+                            unifi_first_ctr,
+                            ["terraform", "init", "-input=false", "-lockfile=readonly"],
                         )
                         await _before_deadline(unifi_first_ctr.stdout(), cleanup_deadline)
                         unifi_first_ctr = live_exec(
@@ -3142,6 +3205,7 @@ output "record_id" {{
                         unifi_password,
                         terraform_version,
                         cleanup_deadline,
+                        unifi_provider_package,
                     )
                     if unifi_exists:
                         cleanup_status["unifi"] = "residual_resources"
@@ -3311,6 +3375,9 @@ output "record_id" {{
         cache_buster: Annotated[
             str, Doc("Optional non-secret run label, at most 80 letters/digits/._-; not freshness")
         ] = "",
+        unifi_provider_package: Annotated[
+            Optional[dagger.File], Doc("Qualified Linux amd64 UniFi provider ZIP from GHCR")
+        ] = None,
     ) -> dagger.Directory:
         """
         Return an explicitly acknowledged protected credential Directory, never raw stdout.
@@ -3323,6 +3390,7 @@ output "record_id" {{
 
         Use the same remote backend Secret and explicit yaml/hcl format as the
         deployment, or an explicit protected existing local state_dir snapshot.
+        Supply the verified provider ZIP when initializing migrated full remote state.
         The standalone and glue roots both expose the selected output aliases.
         No ephemeral invocation recovery or host state write-through is implied.
         Source/account/zone arguments are retained for existing caller identity;
@@ -3350,6 +3418,8 @@ output "record_id" {{
         operation_id = str(uuid4())
         try:
             tf_ctr = terraform_runtime(dagger.dag, terraform_image(terraform_version))
+            if unifi_provider_package is not None:
+                tf_ctr = with_community_provider_mirror(tf_ctr, unifi_provider_package)
             tf_ctr = tf_ctr.with_env_variable("OPERATION_ID", operation_id)
             tf_ctr = tf_ctr.with_workdir("/workspace")
             if backend_type != "local":

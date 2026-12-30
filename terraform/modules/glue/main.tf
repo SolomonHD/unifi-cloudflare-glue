@@ -55,7 +55,8 @@ module "unifi_dns" {
   unifi_insecure = var.unifi_insecure
 
   # Module behavior
-  strict_mode = var.strict_mode
+  strict_mode     = var.strict_mode
+  dns_ttl_seconds = var.dns_ttl_seconds
 }
 
 # ==============================================================================

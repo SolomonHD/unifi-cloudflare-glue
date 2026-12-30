@@ -147,13 +147,17 @@ def arguments(case, scope="full"):
 async def test_public_operations_share_roots_and_preserve_initialization(
     deployment, operation, scope, root
 ):
-    result = await getattr(deployment.module, operation)(**arguments(deployment, scope))
-    assert deployment.prepare.call_args.args[2:] == (root, "s3")
+    package = Mock(spec=dagger.File) if scope != "cloudflare" else None
+    result = await getattr(deployment.module, operation)(
+        **arguments(deployment, scope), unifi_provider_package=package
+    )
+    assert deployment.prepare.call_args.args[2:] == (root, "s3", package)
     assert deployment.backend.call_args.args[1:] == (deployment.secret, "hcl")
     providers = ("unifi", "cloudflare") if scope == "full" else (scope,)
     deployment.generation.assert_awaited_once_with(deployment.source, "0.12.4", providers)
     commands = [call[0] for call in deployment.calls]
     assert commands[0][0:2] == ["terraform", "init"]
+    assert ("-lockfile=readonly" in commands[0]) == (scope != "cloudflare")
     assert commands[1][0:2] == ["terraform", "apply" if operation == "deploy" else operation]
     assert any(item[0] == "exec" and item[1] == commands[0] for item in deployment.calls[1][1])
     assert all(command[0] in {"terraform", "python"} for command in commands)
@@ -317,6 +321,7 @@ async def test_disposable_integration_preserves_init_state_and_never_replays_unk
             unifi_url="https://unifi.test",
             api_url="https://unifi.test",
             unifi_api_key=deployment.secret,
+            unifi_provider_package=Mock(spec=dagger.File),
         )
         if failure:
             with pytest.raises(RuntimeError) as error:

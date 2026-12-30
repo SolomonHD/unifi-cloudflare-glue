@@ -1,0 +1,444 @@
+diff --git a/unifi/client_dns_registration.go b/unifi/client_dns_registration.go
+new file mode 100644
+index 0000000..11f4db5
+--- /dev/null
++++ b/unifi/client_dns_registration.go
+@@ -0,0 +1,336 @@
++package unifi
++
++import (
++	"context"
++	"fmt"
++	"net"
++	"regexp"
++	"time"
++
++	"github.com/hashicorp/terraform-plugin-framework-nettypes/hwtypes"
++	"github.com/hashicorp/terraform-plugin-framework/diag"
++	"github.com/hashicorp/terraform-plugin-framework/path"
++	"github.com/hashicorp/terraform-plugin-framework/resource"
++	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
++	"github.com/hashicorp/terraform-plugin-framework/types"
++	"github.com/ubiquiti-community/go-unifi/unifi"
++	"github.com/ubiquiti-community/terraform-provider-unifi/unifi/util"
++)
++
++const dnsRegistrationImportPrefix = "dns-registration:"
++
++var dnsRegistrationPathSegment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
++
++var (
++	_ resource.ResourceWithConfigValidators = (*clientResource)(nil)
++	_ resource.ResourceWithModifyPlan       = (*clientResource)(nil)
++)
++
++type dnsRegistrationConfigValidator struct{}
++
++func (dnsRegistrationConfigValidator) Description(context.Context) string {
++	return "DNS registration can configure only client identity, name, and Terraform behavior."
++}
++
++func (v dnsRegistrationConfigValidator) MarkdownDescription(ctx context.Context) string {
++	return v.Description(ctx)
++}
++
++func (dnsRegistrationConfigValidator) ValidateResource(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
++	var config clientResourceModel
++	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
++	if !resp.Diagnostics.HasError() && config.DNSRegistrationOnly.ValueBool() {
++		resp.Diagnostics.Append(validateDNSRegistrationConfig(config)...)
++	}
++}
++
++func (r *clientResource) ConfigValidators(context.Context) []resource.ConfigValidator {
++	return []resource.ConfigValidator{dnsRegistrationConfigValidator{}}
++}
++
++func validateDNSRegistrationConfig(config clientResourceModel) diag.Diagnostics {
++	var diags diag.Diagnostics
++	for _, field := range []struct {
++		name   string
++		isNull bool
++	}{
++		{"display_name", config.DisplayName.IsNull()},
++		{"qos_rate", config.QOSRate.IsNull()},
++		{"note", config.Note.IsNull()},
++		{"fixed_ip", config.FixedIP.IsNull()},
++		{"fixed_ap_mac", config.FixedApMAC.IsNull()},
++		{"network_id", config.NetworkID.IsNull()},
++		{"fixed_ip_network_id", config.FixedIPNetwork.IsNull()},
++		{"groups", config.Groups.IsNull()},
++		{"blocked", config.Blocked.IsNull()},
++		{"local_dns_record", config.LocalDNSRecord.IsNull()},
++		{"dev_id_override", config.DevIdOverride.IsNull()},
++	} {
++		if !field.isNull {
++			diags.AddAttributeError(path.Root(field.name), "Controller-owned client setting",
++				"This setting cannot be configured with dns_registration_only.")
++		}
++	}
++	return diags
++}
++
++func (r *clientResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
++	if req.Plan.Raw.IsNull() {
++		return
++	}
++	var plan clientResourceModel
++	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
++	if resp.Diagnostics.HasError() || !plan.DNSRegistrationOnly.ValueBool() {
++		return
++	}
++	// The DNS-only state has no owned values for settings that the ordinary
++	// client model would otherwise copy from the previous state into the plan.
++	plan.clearControllerOwnedSettings()
++	resp.Diagnostics.Append(resp.Plan.Set(ctx, &plan)...)
++}
++
++func (model *clientResourceModel) clearControllerOwnedSettings() {
++	model.DisplayName = types.StringNull()
++	model.QOSRate = types.ObjectNull(qosRateModel{}.AttributeTypes())
++	model.Note = types.StringNull()
++	model.FixedIP = types.StringNull()
++	model.FixedApMAC = hwtypes.NewMACAddressNull()
++	model.NetworkID = types.StringNull()
++	model.FixedIPNetwork = types.StringNull()
++	model.Groups = types.ListNull(types.StringType)
++	model.Blocked = types.BoolNull()
++	model.LocalDNSRecord = types.StringNull()
++	model.DevIdOverride = types.Int64Null()
++}
++
++type dnsRegistrationTarget struct {
++	site string
++	mac  string
++}
++
++func dnsRegistrationMAC(raw string) string {
++	parsed, err := net.ParseMAC(raw)
++	if err != nil || len(parsed) != 6 {
++		return ""
++	}
++	return parsed.String()
++}
++
++func (r *clientResource) dnsRegistrationTarget(site, mac string) (dnsRegistrationTarget, error) {
++	if site == "" {
++		site = r.client.Site
++	}
++	target := dnsRegistrationTarget{site: site, mac: dnsRegistrationMAC(mac)}
++	if target.mac == "" || !dnsRegistrationPathSegment.MatchString(site) {
++		return target, fmt.Errorf("a valid site and hardware MAC address are required")
++	}
++	return target, nil
++}
++
++func (target dnsRegistrationTarget) failure(reason string) error {
++	return fmt.Errorf("UniFi client %s on site %s: %s", target.mac, target.site, reason)
++}
++
++func (target dnsRegistrationTarget) remembered(ctx context.Context, api *unifi.ApiClient) (*unifi.Client, error) {
++	sites, err := api.ListDNSRegistrationSites(ctx)
++	if err != nil {
++		return nil, target.failure("could not verify site inventory")
++	}
++	var siteID string
++	for _, site := range sites {
++		if site.Name != target.site {
++			continue
++		}
++		if siteID != "" || !dnsRegistrationPathSegment.MatchString(site.ID) {
++			return nil, target.failure("site identity is incomplete or ambiguous")
++		}
++		siteID = site.ID
++	}
++	if siteID == "" {
++		return nil, target.failure("site was not found")
++	}
++
++	clients, err := api.ListDNSRegistrationClients(ctx, target.site)
++	if err != nil {
++		return nil, target.failure("could not verify remembered client inventory")
++	}
++	var match *unifi.Client
++	for i := range clients {
++		client := &clients[i]
++		mac := dnsRegistrationMAC(client.MAC)
++		if mac == "" || client.SiteID != siteID || !dnsRegistrationPathSegment.MatchString(client.ID) {
++			return nil, target.failure("remembered client inventory contains an invalid identity")
++		}
++		if mac == target.mac {
++			if match != nil {
++				return nil, target.failure("remembered client lookup is ambiguous")
++			}
++			match = client
++		}
++	}
++	if match == nil {
++		return nil, nil
++	}
++
++	client, err := api.GetDNSRegistrationClient(ctx, target.site, match.ID)
++	if err != nil || client == nil || client.ID != match.ID || client.SiteID != siteID ||
++		dnsRegistrationMAC(client.MAC) != target.mac {
++		return nil, target.failure("remembered client identity could not be verified")
++	}
++	return client, nil
++}
++
++func (target dnsRegistrationTarget) requireActiveClient(ctx context.Context, api *unifi.ApiClient) error {
++	clients, err := api.ListClientInfo(ctx, target.site)
++	if err != nil || clients == nil {
++		return target.failure("could not verify active client inventory")
++	}
++	found := false
++	for _, client := range clients {
++		if dnsRegistrationMAC(client.Mac) != target.mac {
++			continue
++		}
++		if found || net.ParseIP(client.IP).To4() == nil {
++			return target.failure("active client identity or IPv4 address is inconclusive")
++		}
++		if client.FixedIP != "" || client.UseFixedip {
++			return target.failure("active client reports a reservation without a verified remembered entry")
++		}
++		found = true
++	}
++	if !found {
++		return target.failure("client is absent from active inventory")
++	}
++	return nil
++}
++
++func (r *clientResource) writeDNSRegistration(
++	ctx context.Context, configSource tfsdk.Config, model *clientResourceModel, expectedID string, creating bool,
++) diag.Diagnostics {
++	var d diag.Diagnostics
++	var config clientResourceModel
++	d.Append(configSource.Get(ctx, &config)...)
++	if d.HasError() {
++		return d
++	}
++	d.Append(validateDNSRegistrationConfig(config)...)
++	if d.HasError() {
++		return d
++	}
++	target, err := r.dnsRegistrationTarget(model.Site.ValueString(), model.MAC.ValueString())
++	if err != nil {
++		d.AddError("Invalid DNS registration target", err.Error())
++		return d
++	}
++	api := r.client.ApiClient
++	client, err := target.remembered(ctx, api)
++	if err != nil {
++		d.AddError("DNS registration lookup failed", err.Error())
++		return d
++	}
++	if !creating && (expectedID == "" || client == nil || client.ID != expectedID) {
++		d.AddError("DNS registration identity changed", target.failure("expected remembered client could not be verified").Error())
++		return d
++	}
++	if creating && client != nil && !model.AllowExisting.ValueBool() {
++		d.AddError("Existing DNS registration", target.failure("allow_existing is disabled").Error())
++		return d
++	}
++
++	manageName := !config.Name.IsNull()
++	if manageName && model.Name.IsUnknown() {
++		d.AddError("Unknown client name", target.failure("the configured name is not available").Error())
++		return d
++	}
++	name := model.Name.ValueString()
++	switch {
++	case client == nil:
++		if err := target.requireActiveClient(ctx, api); err != nil {
++			d.AddError("DNS registration stopped", err.Error())
++			return d
++		}
++		id, err := api.RegisterDNSClient(ctx, target.site, target.mac, name)
++		if err != nil {
++			d.AddError("DNS registration could not be confirmed", target.failure("reconcile the remote client before retrying").Error())
++			return d
++		}
++		client, err = target.remembered(ctx, api)
++		if err != nil || client == nil || client.ID != id || (manageName && client.Name != name) {
++			d.AddError("DNS registration could not be confirmed", target.failure("reconcile the remote client before retrying").Error())
++			return d
++		}
++	case manageName && client.Name != name:
++		id := client.ID
++		if err := api.UpdateDNSClientName(ctx, target.site, id, name); err != nil {
++			d.AddError("DNS client name write could not be confirmed", target.failure("reconcile the remote client before retrying").Error())
++			return d
++		}
++		client, err = target.remembered(ctx, api)
++		if err != nil || client == nil || client.ID != id || client.Name != name {
++			d.AddError("DNS client name write could not be confirmed", target.failure("reconcile the remote client before retrying").Error())
++			return d
++		}
++	}
++	dnsRegistrationState(model, target, client)
++	if model.Name.IsUnknown() {
++		model.Name = types.StringValue(client.Name)
++	}
++	return d
++}
++
++func dnsRegistrationState(model *clientResourceModel, target dnsRegistrationTarget, client *unifi.Client) {
++	model.ID = types.StringValue(client.ID)
++	model.Site = types.StringValue(target.site)
++	model.MAC = hwtypes.NewMACAddressValue(target.mac)
++	model.LastIP = util.StringValueOrNull(client.LastIP)
++	model.Hostname = util.StringValueOrNull(client.Hostname)
++	model.clearControllerOwnedSettings()
++}
++
++func (r *clientResource) readDNSRegistration(ctx context.Context, state *clientResourceModel) diag.Diagnostics {
++	var d diag.Diagnostics
++	target, err := r.dnsRegistrationTarget(state.Site.ValueString(), state.MAC.ValueString())
++	if err != nil {
++		d.AddError("Invalid DNS registration target", err.Error())
++		return d
++	}
++	client, err := target.remembered(ctx, r.client.ApiClient)
++	if err != nil {
++		d.AddError("DNS registration lookup failed", err.Error())
++		return d
++	}
++	if client == nil || state.ID.ValueString() != client.ID {
++		d.AddError("DNS registration identity changed", target.failure("expected remembered client could not be verified").Error())
++		return d
++	}
++	dnsRegistrationState(state, target, client)
++	state.Name = types.StringValue(client.Name)
++	return d
++}
++
++func (r *clientResource) importDNSRegistration(ctx context.Context, mac string, resp *resource.ImportStateResponse) {
++	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
++	defer cancel()
++	target, err := r.dnsRegistrationTarget("", mac)
++	if err != nil {
++		resp.Diagnostics.AddError("Invalid DNS registration import target", err.Error())
++		return
++	}
++	client, err := target.remembered(ctx, r.client.ApiClient)
++	if err != nil {
++		resp.Diagnostics.AddError("DNS registration import lookup failed", err.Error())
++		return
++	}
++	if client == nil {
++		resp.Diagnostics.AddError("DNS registration import target missing", target.failure("remembered client was not found").Error())
++		return
++	}
++	identity := hwtypes.NewMACAddressValue(target.mac)
++	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), types.StringValue(client.ID))...)
++	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("site"), types.StringValue(target.site))...)
++	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("mac"), identity)...)
++	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("dns_registration_only"), types.BoolValue(true))...)
++	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("allow_existing"), types.BoolValue(defaultAllowExisting))...)
++	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("skip_forget_on_destroy"), types.BoolValue(true))...)
++	resp.Diagnostics.Append(resp.Identity.Set(ctx, clientIdentityModel{MAC: identity})...)
++}
+diff --git a/unifi/client_resource.go b/unifi/client_resource.go
+index 3f97f23..40e1ff7 100644
+--- a/unifi/client_resource.go
++++ b/unifi/client_resource.go
+@@ -106,6 +106,7 @@ type clientResourceModel struct {
+ 	// These control import and create behavior to allow the resource to take over existing clients instead of erroring, and to allow it to just be removed from Terraform management without deleting in UniFi.
+ 	AllowExisting       types.Bool `tfsdk:"allow_existing"`
+ 	SkipForgetOnDestroy types.Bool `tfsdk:"skip_forget_on_destroy"`
++	DNSRegistrationOnly types.Bool `tfsdk:"dns_registration_only"`
+ 
+ 	// Computed attributes
+ 	Hostname types.String `tfsdk:"hostname"`
+@@ -358,6 +359,14 @@ func (r *clientResource) Schema(
+ 				// Provider-side behaviour flag; see allow_existing.
+ 				Default: booldefault.StaticBool(defaultSkipForgetOnDestroy),
+ 			},
++			"dns_registration_only": schema.BoolAttribute{
++				MarkdownDescription: "Register or adopt an existing client by MAC and manage only its name. " +
++					"DHCP settings and other client settings remain controller-owned, and the client is retained on removal. " +
++					"Import through the read-only path with an ID of the form `dns-registration:<MAC>`.",
++				Optional: true,
++				Computed: true,
++				Default:  booldefault.StaticBool(false),
++			},
+ 			// last_ip and hostname are purely observed values reported by the
+ 			// controller, not derived from any configured attribute. The
+ 			// controller can legitimately report a new value between plan and
+@@ -428,6 +437,15 @@ func (r *clientResource) Create(
+ 	ctx, cancel := context.WithTimeout(ctx, createTimeout)
+ 	defer cancel()
+ 
++	if plan.DNSRegistrationOnly.ValueBool() {
++		resp.Diagnostics.Append(r.writeDNSRegistration(ctx, req.Config, &plan, "", true)...)
++		if !resp.Diagnostics.HasError() {
++			resp.Diagnostics.Append(resp.Identity.Set(ctx, clientIdentityModel{MAC: plan.MAC})...)
++			resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
++		}
++		return
++	}
++
+ 	// Initialize identity from plan
+ 	id := clientIdentityModel{
+ 		MAC: plan.MAC,
+@@ -531,6 +549,18 @@ func (r *clientResource) Read(
+ 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+ 	defer cancel()
+ 
++	if state.DNSRegistrationOnly.ValueBool() {
++		resp.Diagnostics.Append(r.readDNSRegistration(ctx, &state)...)
++		if !resp.Diagnostics.HasError() {
++			resp.Diagnostics.Append(resp.Identity.Set(ctx, clientIdentityModel{MAC: state.MAC})...)
++			resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
++		}
++		return
++	}
++	if state.DNSRegistrationOnly.IsNull() {
++		state.DNSRegistrationOnly = types.BoolValue(false)
++	}
++
+ 	// Get identity (MAC address)
+ 	id := clientIdentityModel{}
+ 	if d := req.Identity.Get(ctx, &id); d.HasError() || id.MAC.IsNull() {
+@@ -698,6 +728,18 @@ func (r *clientResource) Update(
+ 	ctx, cancel := context.WithTimeout(ctx, updateTimeout)
+ 	defer cancel()
+ 
++	if plan.DNSRegistrationOnly.ValueBool() {
++		resp.Diagnostics.Append(r.writeDNSRegistration(ctx, req.Config, &plan, state.ID.ValueString(), false)...)
++		if !resp.Diagnostics.HasError() {
++			resp.Diagnostics.Append(resp.Identity.Set(ctx, clientIdentityModel{MAC: plan.MAC})...)
++			resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
++		}
++		return
++	}
++
++	// An explicit opt-out returns to the ordinary managed client model.
++	state.DNSRegistrationOnly = plan.DNSRegistrationOnly
++
+ 	site := state.Site.ValueString()
+ 	if site == "" {
+ 		site = r.client.Site
+@@ -893,7 +935,7 @@ func (r *clientResource) Delete(
+ 	id := state.ID.ValueString()
+ 	skipForget := state.SkipForgetOnDestroy.ValueBool()
+ 
+-	if skipForget {
++	if skipForget || state.DNSRegistrationOnly.ValueBool() {
+ 		// Just remove from Terraform state without telling UniFi to forget
+ 		return
+ 	}
+@@ -926,6 +968,11 @@ func (r *clientResource) ImportState(
+ 	req resource.ImportStateRequest,
+ 	resp *resource.ImportStateResponse,
+ ) {
++	if mac, ok := strings.CutPrefix(req.ID, dnsRegistrationImportPrefix); ok {
++		r.importDNSRegistration(ctx, mac, resp)
++		return
++	}
++
+ 	// ImportStatePassthroughWithIdentity only supports plain string attributes,
+ 	// but mac uses the custom hwtypes.MACAddressType (in both the resource and
+ 	// identity schemas). Setting/reading it as a string triggers a value

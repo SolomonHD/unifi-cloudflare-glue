@@ -5,11 +5,11 @@ The normalized `filipowm/unifi` baseline is functional, but `ubiquiti-community/
 ## What Changes
 
 - Build on existing hardening and normalized-provider evidence, the repaired `modernize-legacy-unit-test-contracts` baseline, and accepted `modernize-dagger-execution-contracts` foundation; remain independent of the Cloudflare CI canary.
-- **BREAKING**: Qualify and pin `ubiquiti-community/unifi` exactly `0.65.0` in the root/glue and UniFi DNS modules, replacing `filipowm/unifi` only after compatibility acceptance.
+- **BREAKING**: Qualify and pin `ubiquiti-community/unifi` exactly `0.70.2-dns-registration.1` in the root/glue and UniFi DNS modules using the published private GHCR package by digest and a locked Terraform mirror. Replace `filipowm/unifi` only after compatibility acceptance.
 - **BREAKING**: Replace `unifi_user` resources/data sources with the community provider's `unifi_client`/client-information model and map current-IP behavior without losing the Network 10.x workaround.
 - **BREAKING**: Convert UniFi DNS fields from `type`/`record` to `record_type`/`value`, preserving explicit duration TTLs and qualified zero/default-to-null semantics.
 - Rehearse the exact legacy-create → state handoff/import → community zero-drift/update/destroy sequence on disposable `solomonhd.ai` resources.
-- Generate a production migration manifest from the existing state: client MAC imports and DNS `site:id` imports, with no credential values.
+- Generate a production migration manifest from the existing state with guarded client `dns-registration:<MAC>` imports and DNS `site:id` imports, without credential values.
 - Transfer production ownership using state removal and import/adoption; never run production `terraform destroy` as a migration mechanism.
 - Require zero-drift UniFi and Cloudflare plans after import before allowing any production apply.
 - Retain API-key authentication as the primary path and inexpensive username/password compatibility.

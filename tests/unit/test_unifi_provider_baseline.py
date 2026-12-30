@@ -1,4 +1,4 @@
-"""Static contracts for the reviewed filipowm/unifi baseline."""
+"""Static contracts for the community modules and the legacy rehearsal baseline."""
 
 import re
 from pathlib import Path
@@ -9,6 +9,7 @@ UNIFI_VERSIONS = ROOT / "terraform/modules/unifi-dns/versions.tf"
 GLUE_VERSIONS = ROOT / "terraform/modules/glue/versions.tf"
 FIXTURE = ROOT / "terraform/fixtures/unifi-provider-baseline"
 DAGGER_MAIN = ROOT / "src/main/main.py"
+DAGGER_TYPES = ROOT / "sdk/entrypoint/types.dang"
 
 
 def _hcl_block(source: str, kind: str, type_name: str, name: str) -> str:
@@ -26,41 +27,46 @@ def test_mac_values_are_normalized_before_provider_use() -> None:
 
     assert 'join(":", regexall("[0-9a-fA-F]{2}", nic.mac_address))' in source
     assert 'replace(lower(nic.mac_address), "-", ":")' in source
-    assert "mac_lookup_map = { for lookup in local.mac_lookups : lookup.key => lookup }" in source
+    assert "lookup.mac_normalized => lookup.key..." in source
+    assert "local.client_keys[lookup.mac_normalized] == key" in source
 
 
 def test_clients_are_adopted_and_retained_on_destroy() -> None:
     source = UNIFI_MAIN.read_text()
-    resource = _hcl_block(source, "resource", "unifi_user", "device")
+    resource = _hcl_block(source, "resource", "unifi_client", "device")
 
-    assert "for_each = local.mac_lookup_map" in resource
-    assert "mac                    = each.value.mac_normalized" in resource
-    assert "allow_existing         = true" in resource
-    assert "skip_forget_on_destroy = true" in resource
+    assert "for_each = local.clients" in resource
+    assert re.search(r"\bmac\s*=\s*each\.value\.mac_normalized", resource)
+    for setting in ("allow_existing", "skip_forget_on_destroy", "dns_registration_only"):
+        assert re.search(rf"\b{setting}\s*=\s*true", resource)
 
 
-def test_client_read_explicitly_depends_on_registration() -> None:
+def test_client_address_comes_from_guarded_registration() -> None:
     source = UNIFI_MAIN.read_text()
-    lookup = _hcl_block(source, "data", "unifi_user", "device")
 
-    assert "for_each = local.mac_lookup_map" in lookup
-    assert "mac        = each.value.mac_normalized" in lookup
-    assert "depends_on = [unifi_user.device]" in lookup
+    assert "unifi_client.device[key].last_ip" in source
+    assert '"unifi_user"' not in source
 
 
-def test_dns_keys_remain_static_while_ip_uses_dependent_read() -> None:
+def test_dns_keys_remain_static_while_value_uses_client_ip() -> None:
     source = UNIFI_MAIN.read_text()
+    record = _hcl_block(source, "resource", "unifi_dns_record", "dns_record")
 
     assert "for device in local.effective_config.devices : device.friendly_hostname => {" in source
-    assert 'ip       = data.unifi_user.device["${device.friendly_hostname}-0"].ip' in source
-    assert "if contains(keys(local.devices_with_found_macs)" not in source
+    assert 'local.mac_lookup_map["${device.friendly_hostname}-0"].mac_normalized' in source
+    assert "for_each = local.dns_records" in record
+    assert re.search(r"\bvalue\s*=\s*local\.client_ips\[each\.value\.mac\]", record)
 
 
-def test_all_unifi_constraints_select_reviewed_v1_1_baseline() -> None:
-    for path in (UNIFI_VERSIONS, GLUE_VERSIONS, FIXTURE / "versions.tf"):
+def test_both_module_roots_pin_the_published_community_provider() -> None:
+    for path in (UNIFI_VERSIONS, GLUE_VERSIONS):
         source = path.read_text()
-        assert 'source  = "filipowm/unifi"' in source
-        assert 'version = "~> 1.1.0"' in source
+        assert 'source  = "ubiquiti-community/unifi"' in source
+        assert 'version = "= 0.70.2-dns-registration.1"' in source
+
+    legacy = (FIXTURE / "versions.tf").read_text()
+    assert 'source  = "filipowm/unifi"' in legacy
+    assert 'version = "~> 1.1.0"' in legacy
 
 
 def test_disposable_fixture_is_confined_to_safe_namespace() -> None:
@@ -94,3 +100,14 @@ def test_dagger_baseline_lifecycle_keeps_cleanup_mandatory() -> None:
     assert '"destroy",' in source
     assert "async def _unifi_dns_prefix_count(" in source
     assert "API absence verification found {remaining} records" in source
+
+
+def test_dagger_entrypoint_exposes_provider_package() -> None:
+    entrypoint = DAGGER_TYPES.read_text()
+    registered = {
+        match.group(1)
+        for block in entrypoint.split(".withFunction(")
+        if '.withArg("unifi_provider_package"' in block
+        and (match := re.search(r'function\("([a-z_]+)"', block))
+    }
+    assert registered == {"deploy", "destroy", "get_tunnel_secrets", "plan", "test_integration"}
