@@ -1,0 +1,244 @@
+diff --git a/unifi/dns_registration.go b/unifi/dns_registration.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..7c422e5b505c6155ff1a3ba86fdd3933dc722e88
+--- /dev/null
++++ b/unifi/dns_registration.go
+@@ -0,0 +1,119 @@
++package unifi
++
++import (
++	"context"
++	"fmt"
++	"net"
++	"net/http"
++	"regexp"
++)
++
++type dnsRegistrationNoRetry struct{}
++
++var dnsRegistrationPathSegment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
++
++type dnsRegistrationEnvelope[T any] struct {
++	Meta meta `json:"meta"`
++	Data []T  `json:"data"`
++}
++
++// ListDNSRegistrationClients returns the complete remembered-client list from
++// an explicitly successful API envelope. An incomplete response cannot prove
++// that a client is absent.
++func (c *ApiClient) ListDNSRegistrationClients(ctx context.Context, site string) ([]Client, error) {
++	if !dnsRegistrationPathSegment.MatchString(site) {
++		return nil, fmt.Errorf("invalid DNS registration site")
++	}
++	return readDNSRegistrationEnvelope[Client](ctx, c, "api/s/"+site+"/rest/user")
++}
++
++// ListDNSRegistrationSites returns the site inventory used to verify client ownership.
++func (c *ApiClient) ListDNSRegistrationSites(ctx context.Context) ([]Site, error) {
++	return readDNSRegistrationEnvelope[Site](ctx, c, "api/self/sites")
++}
++
++// GetDNSRegistrationClient reads exactly one remembered client by ID.
++func (c *ApiClient) GetDNSRegistrationClient(ctx context.Context, site, id string) (*Client, error) {
++	if !dnsRegistrationPathSegment.MatchString(site) || !dnsRegistrationPathSegment.MatchString(id) {
++		return nil, fmt.Errorf("invalid DNS registration site or client ID")
++	}
++	items, err := readDNSRegistrationEnvelope[Client](ctx, c, "api/s/"+site+"/rest/user/"+id)
++	if err != nil {
++		return nil, err
++	}
++	if len(items) != 1 {
++		return nil, fmt.Errorf("DNS registration client lookup did not identify exactly one client")
++	}
++	return &items[0], nil
++}
++
++func readDNSRegistrationEnvelope[T any](ctx context.Context, c *ApiClient, endpoint string) ([]T, error) {
++	var response dnsRegistrationEnvelope[T]
++	if err := c.do(ctx, http.MethodGet, endpoint, nil, &response); err != nil {
++		return nil, err
++	}
++	if response.Meta.RC != "ok" || response.Data == nil {
++		return nil, fmt.Errorf("incomplete DNS registration inventory response")
++	}
++	return response.Data, nil
++}
++
++// RegisterDNSClient registers a confirmed new remembered client using only its
++// MAC address and name. Callers must verify the returned ID against inventory.
++func (c *ApiClient) RegisterDNSClient(ctx context.Context, site, mac, name string) (string, error) {
++	hardware, err := net.ParseMAC(mac)
++	if err != nil || len(hardware) != 6 || !dnsRegistrationPathSegment.MatchString(site) {
++		return "", fmt.Errorf("invalid DNS registration site or MAC")
++	}
++	canonicalMAC := hardware.String()
++	type registration struct {
++		MAC  string `json:"mac"`
++		Name string `json:"name"`
++	}
++	type item struct {
++		Data registration `json:"data"`
++	}
++	request := struct {
++		Objects []item `json:"objects"`
++	}{Objects: []item{{Data: registration{MAC: canonicalMAC, Name: name}}}}
++	var response dnsRegistrationEnvelope[dnsRegistrationEnvelope[Client]]
++	ctx = context.WithValue(ctx, dnsRegistrationNoRetry{}, true)
++	err = c.do(ctx, http.MethodPost, "api/s/"+site+"/group/user", request, &response)
++	if err != nil {
++		return "", err
++	}
++	if response.Meta.RC != "ok" || len(response.Data) != 1 {
++		return "", fmt.Errorf("DNS registration response did not confirm one client")
++	}
++	result := response.Data[0]
++	if result.Meta.RC != "ok" || len(result.Data) != 1 {
++		return "", fmt.Errorf("DNS registration result did not confirm one client")
++	}
++	client := result.Data[0]
++	registeredMAC, err := net.ParseMAC(client.MAC)
++	if err != nil || registeredMAC.String() != canonicalMAC ||
++		!dnsRegistrationPathSegment.MatchString(client.ID) {
++		return "", fmt.Errorf("DNS registration returned an unexpected client identity")
++	}
++	return client.ID, nil
++}
++
++// UpdateDNSClientName changes only the name of a previously verified client.
++// Callers must read the client back to confirm the outcome.
++func (c *ApiClient) UpdateDNSClientName(ctx context.Context, site, id, name string) error {
++	if !dnsRegistrationPathSegment.MatchString(site) || !dnsRegistrationPathSegment.MatchString(id) {
++		return fmt.Errorf("invalid DNS registration site or client ID")
++	}
++	request := struct {
++		Name string `json:"name"`
++	}{Name: name}
++	var response *dnsRegistrationEnvelope[Client]
++	ctx = context.WithValue(ctx, dnsRegistrationNoRetry{}, true)
++	if err := c.do(ctx, http.MethodPut, "api/s/"+site+"/rest/user/"+id, request, &response); err != nil {
++		return err
++	}
++	if response != nil && response.Meta.RC != "ok" {
++		return fmt.Errorf("DNS registration name update was not confirmed")
++	}
++	return nil
++}
+diff --git a/unifi/dns_registration_test.go b/unifi/dns_registration_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..4da44fc423249e8e8aa636495410c37a7e443bcd
+--- /dev/null
++++ b/unifi/dns_registration_test.go
+@@ -0,0 +1,99 @@
++package unifi
++
++import (
++	"context"
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"sync/atomic"
++	"testing"
++
++	"github.com/stretchr/testify/require"
++)
++
++func newDNSRegistrationTestClient(t *testing.T, handle http.HandlerFunc) *ApiClient {
++	t.Helper()
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if handleNewStyleSetup(w, r) {
++			return
++		}
++		if r.Header.Get("X-Api-Key") != "fixture-key" {
++			t.Error("expected the configured API key on the DNS registration request")
++		}
++		handle(w, r)
++	}))
++	t.Cleanup(server.Close)
++	client, err := New(context.Background(), &Config{BaseURL: server.URL, APIKey: "fixture-key"})
++	require.NoError(t, err)
++	return client
++}
++
++func TestDNSRegistrationUsesOnlyOwnedFields(t *testing.T) {
++	var writes atomic.Int32
++	client := newDNSRegistrationTestClient(t, func(w http.ResponseWriter, r *http.Request) {
++		writes.Add(1)
++		var body json.RawMessage
++		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
++			t.Errorf("decode request: %v", err)
++			return
++		}
++		switch r.Method + " " + r.URL.Path {
++		case "POST /proxy/network/api/s/default/group/user":
++			if string(body) != `{"objects":[{"data":{"mac":"00:11:22:33:44:55","name":"device"}}]}` {
++				t.Errorf("unexpected registration body: %s", body)
++			}
++			_, _ = w.Write([]byte(`{"meta":{"rc":"ok"},"data":[{"meta":{"rc":"ok"},"data":[{"_id":"client-1","mac":"00:11:22:33:44:55"}]}]}`))
++		case "PUT /proxy/network/api/s/default/rest/user/client-1":
++			if string(body) != `{"name":"renamed"}` {
++				t.Errorf("unexpected rename body: %s", body)
++			}
++			w.WriteHeader(http.StatusNoContent)
++		default:
++			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
++			http.NotFound(w, r)
++		}
++	})
++	ctx := context.Background()
++	id, err := client.RegisterDNSClient(ctx, "default", "00-11-22-33-44-55", "device")
++	require.NoError(t, err)
++	require.Equal(t, "client-1", id)
++	require.NoError(t, client.UpdateDNSClientName(ctx, "default", id, "renamed"))
++	require.EqualValues(t, 2, writes.Load())
++}
++
++func TestDNSRegistrationDoesNotRetryUncertainWrites(t *testing.T) {
++	var writes atomic.Int32
++	client := newDNSRegistrationTestClient(t, func(w http.ResponseWriter, r *http.Request) {
++		writes.Add(1)
++		http.Error(w, "synthetic uncertain result", http.StatusInternalServerError)
++	})
++	ctx := context.Background()
++	_, err := client.RegisterDNSClient(ctx, "default", "00:11:22:33:44:55", "device")
++	require.Error(t, err)
++	require.EqualValues(t, 1, writes.Load())
++	require.Error(t, client.UpdateDNSClientName(ctx, "default", "client-1", "renamed"))
++	require.EqualValues(t, 2, writes.Load())
++}
++
++func TestDNSRegistrationRejectsIncompleteInventory(t *testing.T) {
++	client := newDNSRegistrationTestClient(t, func(w http.ResponseWriter, r *http.Request) {
++		switch r.URL.Path {
++		case "/proxy/network/api/self/sites":
++			_, _ = w.Write([]byte(`{"meta":{"rc":"error"},"data":[]}`))
++		case "/proxy/network/api/s/default/rest/user":
++			_, _ = w.Write([]byte(`{"meta":{"rc":"ok"}}`))
++		case "/proxy/network/api/s/default/rest/user/client-1":
++			_, _ = w.Write([]byte(`{"meta":{"rc":"ok"},"data":[]}`))
++		default:
++			t.Errorf("unexpected inventory request: %s", r.URL.Path)
++			http.NotFound(w, r)
++		}
++	})
++	ctx := context.Background()
++	_, err := client.ListDNSRegistrationSites(ctx)
++	require.Error(t, err)
++	_, err = client.ListDNSRegistrationClients(ctx, "default")
++	require.Error(t, err)
++	_, err = client.GetDNSRegistrationClient(ctx, "default", "client-1")
++	require.Error(t, err)
++}
+diff --git a/unifi/unifi.go b/unifi/unifi.go
+index 615bafdd77ff34a894d57d98f48b3fe144c3158a..562d6d844a0551fbeec6719de97b8c44319e3e69 100644
+--- a/unifi/unifi.go
++++ b/unifi/unifi.go
+@@ -99,6 +99,9 @@ func New(ctx context.Context, cfg *Config) (*ApiClient, error) {
+ 	// Retry-After — because with API-key auth there is no login step, and a
+ 	// single controller rate-limit hit would otherwise fail the whole run.
+ 	c.CheckRetry = func(ctx context.Context, resp *http.Response, err error) (bool, error) {
++		if ctx.Value(dnsRegistrationNoRetry{}) == true {
++			return false, err
++		}
+ 		if resp != nil && resp.StatusCode == http.StatusTooManyRequests {
+ 			if resp.Request != nil &&
+ 				(strings.HasSuffix(resp.Request.URL.Path, loginPath) ||

@@ -17,7 +17,7 @@ The migration MUST NOT use `terraform state replace-provider` as the complete mi
 - **AND** zero drift MUST be demonstrated before apply
 
 ### Requirement: Exact provider behavior is qualified before handoff
-The UniFi migration MUST qualify exactly `ubiquiti-community/unifi` 0.65.0, including import/read effects, site resolution, TTL zero/null semantics, and active/offline client IP behavior before production handoff.
+The UniFi migration MUST qualify exactly `ubiquiti-community/unifi` `0.70.2-dns-registration.1`, including import and read effects, site resolution, TTL zero/null semantics, and active/offline client IP behavior before production handoff. The rehearsal and handoff MUST install the published package from the same verified GHCR digest and Terraform lock.
 
 #### Scenario: Missing client or incorrect site is encountered
 - **WHEN** preflight cannot prove an existing object in the intended controller/site or qualification shows Read can call `CreateClient`

@@ -10,8 +10,8 @@ terraform {
 
   required_providers {
     unifi = {
-      source  = "filipowm/unifi"
-      version = "~> 1.1.0"
+      source  = "ubiquiti-community/unifi"
+      version = "= 0.70.2-dns-registration.1"
     }
   }
 }

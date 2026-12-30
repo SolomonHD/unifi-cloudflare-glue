@@ -8,7 +8,7 @@ When using the `deploy()` function with persistent local state (`--state-dir`), 
 
 This combined module solves that problem by:
 
-1. **Configuring both providers at the root level** - Both `filipowm/unifi` and `cloudflare/cloudflare` providers are initialized once
+1. **Configuring both providers at the root level** - Both `ubiquiti-community/unifi` and `cloudflare/cloudflare` providers are initialized once
 2. **Calling both sub-modules** - The module wraps both `unifi-dns` and `cloudflare-tunnel`
 3. **Enforcing deployment order** - Cloudflare Tunnel waits for UniFi DNS completion via explicit `depends_on`
 4. **Exposing all outputs** - All outputs from both sub-modules are available
@@ -36,6 +36,15 @@ Before using this module, you need:
 
 ## Usage
 
+Initialize the pinned UniFi provider from the verified local mirror. Set
+`UNIFI_API` and the intended `UNIFI_SITE` in the runner environment. Use
+`UNIFI_API_KEY` or the compatibility pair `UNIFI_USERNAME` and
+`UNIFI_PASSWORD` through a runtime secret channel. Pass the Cloudflare
+credential as `CLOUDFLARE_API_TOKEN`. Set `UNIFI_INSECURE=true` when accepting
+a self-signed controller certificate. The caller's Terraform root keeps a
+lock that covers all enabled providers.
+[Published package instructions](../../providers/ubiquiti-community-unifi/README.md#published-package)
+
 ### Basic Usage with Config Files
 
 ```hcl
@@ -49,11 +58,7 @@ module "glue" {
   cloudflare_config_file = "${path.module}/cloudflare-config.json"
 
   # UniFi provider settings
-  unifi_url     = "https://unifi.local:8443"
-  unifi_api_key = var.unifi_api_key  # Or use unifi_username/unifi_password
-
-  # Cloudflare provider settings
-  cloudflare_token = var.cloudflare_token
+  unifi_url = "https://unifi.local:8443"
 }
 ```
 
@@ -104,9 +109,7 @@ module "glue" {
   }
 
   # Provider settings
-  unifi_url        = "https://unifi.local:8443"
-  unifi_api_key    = var.unifi_api_key
-  cloudflare_token = var.cloudflare_token
+  unifi_url = "https://unifi.local:8443"
 }
 ```
 
@@ -123,16 +126,12 @@ module "glue" {
   # UniFi provider settings
   unifi_url      = "https://unifi.local:8443"
   api_url        = ""  # Optional: defaults to unifi_url
-  unifi_api_key  = var.unifi_api_key
-  unifi_username = ""  # Alternative to API key
-  unifi_password = ""  # Alternative to API key
-  unifi_insecure = true  # For self-signed certificates
 
   # Module behavior
-  strict_mode = false  # Set true to fail on missing MAC addresses
-
-  # Cloudflare provider settings
-  cloudflare_token = var.cloudflare_token
+  strict_mode = true
+  dns_ttl_seconds = {
+    "nas.home.local" = 300
+  }
 }
 
 # Access outputs
@@ -168,22 +167,13 @@ output "tunnel_credentials" {
 |------|------|---------|-------------|
 | `unifi_url` | `string` | (required) | URL of the UniFi controller (e.g., `https://unifi.local:8443`) |
 | `api_url` | `string` | `""` | URL of the UniFi API. Defaults to `unifi_url` if not set. |
-| `unifi_api_key` | `string` | `""` | UniFi API key for authentication. Mutually exclusive with username/password. |
-| `unifi_username` | `string` | `""` | UniFi username for authentication. Use with `unifi_password`. |
-| `unifi_password` | `string` | `""` | UniFi password for authentication. Use with `unifi_username`. |
-| `unifi_insecure` | `bool` | `false` | Skip TLS certificate verification. Useful for self-signed certificates. |
 
 ### Module Behavior
 
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
-| `strict_mode` | `bool` | `false` | If `true`, fail if any MAC addresses are not found in UniFi. If `false`, track missing MACs in output. |
-
-### Cloudflare Provider Settings
-
-| Name | Type | Default | Description |
-|------|------|---------|-------------|
-| `cloudflare_token` | `string` | (required) | Cloudflare API token with Zone:Read, DNS:Edit, and Cloudflare Tunnel:Edit permissions. |
+| `strict_mode` | `bool` | `false` | Require a usable UniFi `last_ip` for each NIC. The primary A record always requires a usable IPv4 address. |
+| `dns_ttl_seconds` | `map(number)` | `{}` | Optional explicit UniFi record TTLs by FQDN. Omit a record or use zero for the controller default. |
 
 ## Outputs
 
@@ -194,7 +184,7 @@ output "tunnel_credentials" {
 | `unifi_dns_records` | `map(string)` | Map of device hostname to DNS record FQDN |
 | `unifi_cname_records` | `map(object)` | Map of CNAME record name to target FQDN |
 | `unifi_device_ips` | `map(string)` | Map of MAC address to assigned IP address (only found devices) |
-| `unifi_missing_devices` | `list(string)` | List of MAC addresses not found in UniFi Controller |
+| `unifi_missing_devices` | `list(string)` | Normalized MACs with unavailable or unusable `last_ip` |
 | `unifi_duplicate_macs` | `list(string)` | List of MAC addresses that appear multiple times in configuration |
 | `unifi_summary` | `object` | Summary of DNS records created and any issues |
 | `unifi_service_cnames_created` | `list(string)` | Service CNAMEs that were created as DNS records |
@@ -296,7 +286,7 @@ This order ensures that when Cloudflare Tunnel services start, they can resolve 
 | Name | Version |
 |------|---------|
 | terraform | >= 1.5.0 |
-| filipowm/unifi | ~> 1.1.0 |
+| ubiquiti-community/unifi | = 0.70.2-dns-registration.1 |
 | cloudflare/cloudflare | ~> 5.0 |
 | hashicorp/random | ~> 3.0 |
 

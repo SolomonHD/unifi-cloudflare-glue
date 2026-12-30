@@ -11,6 +11,11 @@ if TYPE_CHECKING:
     import dagger
 
 
+COMMUNITY_PROVIDER_VERSION = "0.70.2-dns-registration.1"
+COMMUNITY_PROVIDER_ZIP_SHA256 = "2061a0ef980609717c7e662443aea119dd0ec59b5855562e551bc404d247351f"
+COMMUNITY_PROVIDER_SOURCE = "registry.terraform.io/ubiquiti-community/unifi"
+
+
 class PhaseFailure(RuntimeError):
     """A completed command failed; its container remains available for state capture."""
 
@@ -74,7 +79,41 @@ def terraform_runtime(dag, image: str):
     )
 
 
-def prepare_root(dag, image: str, root: str, backend_type: str):
+def with_community_provider_mirror(
+    container: dagger.Container, package: dagger.File | None
+) -> dagger.Container:
+    """Install the qualified ZIP in a Terraform-only mirror before provider execution."""
+    if package is None:
+        raise ValueError("UniFi requires --unifi-provider-package from the pinned GHCR bundle")
+    mirror = "/opt/unifi-provider-mirror"
+    archive = (
+        f"{mirror}/{COMMUNITY_PROVIDER_SOURCE}/"
+        f"terraform-provider-unifi_{COMMUNITY_PROVIDER_VERSION}_linux_amd64.zip"
+    )
+    cli_config = "/opt/unifi-provider-mirror.tfrc"
+    config = f"""provider_installation {{
+  filesystem_mirror {{
+    path    = "{mirror}"
+    include = ["{COMMUNITY_PROVIDER_SOURCE}"]
+  }}
+  direct {{
+    exclude = ["{COMMUNITY_PROVIDER_SOURCE}"]
+  }}
+}}
+"""
+    return (
+        container.with_file(archive, package)
+        .with_new_file(
+            mirror + "/SHA256SUMS",
+            f"{COMMUNITY_PROVIDER_ZIP_SHA256}  {archive}\n",
+        )
+        .with_exec(["sha256sum", "-c", mirror + "/SHA256SUMS"])
+        .with_new_file(cli_config, config)
+        .with_env_variable("TF_CLI_CONFIG_FILE", cli_config)
+    )
+
+
+def prepare_root(dag, image: str, root: str, backend_type: str, unifi_provider_package=None):
     """Retain sibling paths and one selected root for plan/apply/destroy."""
     if root not in {"glue", "unifi-dns", "cloudflare-tunnel"}:
         raise ValueError("Invalid Terraform root")
@@ -86,6 +125,8 @@ def prepare_root(dag, image: str, root: str, backend_type: str):
         .with_directory("/module", dag.current_module().source().directory("terraform/modules"))
         .with_workdir(workdir)
     )
+    if root != "cloudflare-tunnel":
+        container = with_community_provider_mirror(container, unifi_provider_package)
     if backend_type != "local":
         container = container.with_new_file(
             workdir + "/backend.tf", 'terraform {\n  backend "' + backend_type + '" {}\n}\n'

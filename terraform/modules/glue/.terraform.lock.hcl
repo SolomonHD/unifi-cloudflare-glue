@@ -18,46 +18,6 @@ provider "registry.terraform.io/cloudflare/cloudflare" {
   ]
 }
 
-provider "registry.terraform.io/filipowm/unifi" {
-  version     = "1.1.0"
-  constraints = "~> 1.1.0"
-  hashes = [
-    "h1:BMAe9qOu0fnmiESlVPQ/jAAIYBoCTwjSuyUScTeENv0=",
-    "zh:0b78e21e6e50bec3aa7f5e468e3d014a2ea1613d960882b287d05dafb402fd7a",
-    "zh:26509d87427f1e812f55b4d840c62aeb8a7eb9aa79cad77d865b8575f36a1b99",
-    "zh:4dcbd1abdbc12a62a68aa2a18650f9684c0107baa79860fe83b2fe410c12d236",
-    "zh:9cc282fc626312595449104f1e375b08287c463353f6bd217badbdc681121b37",
-    "zh:a33e1200860ad70e85ca434429b397ca226b8cefacf96c773753134e6353d056",
-    "zh:aa303f0ccee731374749dae0f9457e359bbe9724df1beb6cfa73e3b4c40fdbf9",
-    "zh:b24f1aeb0dac8cec30178242442cf2f2a64f7ffe5121a1e9a4ed08ecdb7ec91b",
-    "zh:b30fbdcb2d5bb16336c013e518bfd338ef91ca5032f8d7b6fceaaae2aff1ecae",
-    "zh:bda3600f78cf9d84841050cb034d1ec1befa9f35881ab9c9cd2f9aaff29435d4",
-    "zh:c16e1a85d74dc4ea14b14978fb67c0f74138570f6eacae6bf6f7b0b04465cd05",
-    "zh:d63d05c70938907b117c11826010b9242862a216b16819efeac8f2d6fe403e91",
-    "zh:e7ad89dd73e1eb19feff72266218c9a295e0546a4fa425c0020a271214b3926f",
-    "zh:eed6504d3c49336bbd8ea41529ec95d23553547e4009487705432cdc4e22e9d7",
-  ]
-}
-
-provider "registry.terraform.io/hashicorp/null" {
-  version = "3.2.4"
-  hashes = [
-    "h1:hkf5w5B6q8e2A42ND2CjAvgvSN3puAosDmOJb3zCVQM=",
-    "zh:59f6b52ab4ff35739647f9509ee6d93d7c032985d9f8c6237d1f8a59471bbbe2",
-    "zh:78d5eefdd9e494defcb3c68d282b8f96630502cac21d1ea161f53cfe9bb483b3",
-    "zh:795c897119ff082133150121d39ff26cb5f89a730a2c8c26f3a9c1abf81a9c43",
-    "zh:7b9c7b16f118fbc2b05a983817b8ce2f86df125857966ad356353baf4bff5c0a",
-    "zh:85e33ab43e0e1726e5f97a874b8e24820b6565ff8076523cc2922ba671492991",
-    "zh:9d32ac3619cfc93eb3c4f423492a8e0f79db05fec58e449dee9b2d5873d5f69f",
-    "zh:9e15c3c9dd8e0d1e3731841d44c34571b6c97f5b95e8296a45318b94e5287a6e",
-    "zh:b4c2ab35d1b7696c30b64bf2c0f3a62329107bd1a9121ce70683dec58af19615",
-    "zh:c43723e8cc65bcdf5e0c92581dcbbdcbdcf18b8d2037406a5f2033b1e22de442",
-    "zh:ceb5495d9c31bfb299d246ab333f08c7fb0d67a4f82681fbf47f2a21c3e11ab5",
-    "zh:e171026b3659305c558d9804062762d168f50ba02b88b231d20ec99578a6233f",
-    "zh:ed0fe2acdb61330b01841fa790be00ec6beaac91d41f311fb8254f74eb6a711f",
-  ]
-}
-
 provider "registry.terraform.io/hashicorp/random" {
   version     = "3.8.1"
   constraints = "~> 3.0"
@@ -75,5 +35,13 @@ provider "registry.terraform.io/hashicorp/random" {
     "zh:c5172226d18eaac95b1daac80172287b69d4ce32750c82ad77fa0768be4ea4b8",
     "zh:dab4434dba34aad569b0bc243c2d3f3ff86dd7740def373f2a49816bd2ff819b",
     "zh:f49fd62aa8c5525a5c17abd51e27ca5e213881d58882fd42fec4a545b53c9699",
+  ]
+}
+
+provider "registry.terraform.io/ubiquiti-community/unifi" {
+  version     = "0.70.2-dns-registration.1"
+  constraints = "0.70.2-dns-registration.1"
+  hashes = [
+    "h1:D5ekw+2GC/RoUXIMQ2n011X/Y3cH2/pe9V0X7SqCYvE=",
   ]
 }

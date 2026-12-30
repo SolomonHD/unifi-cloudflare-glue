@@ -244,6 +244,22 @@ and Terraform 1.13.5 image digest
 The generated Python API view is beta24, deliberately distinguished from the
 beta27 engine. The stable 0.21.11 fallback remains unaccepted.
 
+For the community provider migration, the
+[normalized legacy provider receipt](unifi-provider-baseline.md) records the
+hardening and legacy zero-drift evidence. The
+[runtime qualification receipt](dagger-runtime-qualification.md#current-interface-baseline)
+records the repaired 263-test offline baseline and subsequent 613-test local
+and pinned-Dagger closeout. Its production preview
+`27fc831c-ed0c-43b8-be96-59970e55551e` recorded zero drift for matched consumer
+pins at `614c6aea5e2c92417e4e7d08882ccdcb4113eb33`. The downstream Homebox
+acceptance record also reports a full zero-drift preview for consumer revision
+`de2970854d1e9e57e3fea1c6e66d6689d31e559c`, after the consumer launcher moved
+to beta28. These are historical receipts from different runtime tuples.
+The [migration baseline receipt](dagger-runtime-qualification.md#unifi-community-migration-baseline)
+records the exact beta28 tuple and the full live zero-drift result with the
+corrected legacy provider. The matched community feature-consumer preview and
+the published consumer preview are separate migration acceptance checks.
+
 The provider branch retains its own guarded ownership migration, provider-read
 side-effect qualification and production handoff. The thin-Actions branch
 retains its own trusted-ref, scoped secret, sandbox-backend, all-writer fencing

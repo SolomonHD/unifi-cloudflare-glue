@@ -17,6 +17,20 @@ Complete reference for all Dagger functions in the `unifi-cloudflare-glue` modul
 
 ## Installation
 
+### Community UniFi provider
+
+Use the [pinned provider bundle](../terraform/providers/ubiquiti-community-unifi/README.md#published-package)
+and pass its Linux amd64 ZIP through `--unifi-provider-package` on UniFi
+or full-scope `plan`, `deploy`, `destroy`, and `test-integration` calls.
+For credential retrieval from migrated remote state, pass the same ZIP to
+`get-tunnel-secrets`. The qualified Dagger runtime stages it in a checksum-verified
+filesystem mirror. UniFi provider authentication remains a separate Dagger
+Secret input.
+
+Use [the migration handoff](unifi-state-handoff.md) before planning with the
+converted root on existing UniFi state. For a migrated full-scope plan, see
+the [qualified invocation](../README.md#configuration-and-preview).
+
 ### Installing the Module
 
 ```bash
