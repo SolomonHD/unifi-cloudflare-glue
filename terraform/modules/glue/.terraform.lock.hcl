@@ -19,10 +19,10 @@ provider "registry.terraform.io/cloudflare/cloudflare" {
 }
 
 provider "registry.terraform.io/filipowm/unifi" {
-  version     = "1.1.0-dns-registration.1"
-  constraints = "1.1.0-dns-registration.1"
+  version     = "1.1.0-dns-registration.2"
+  constraints = "1.1.0-dns-registration.2"
   hashes = [
-    "h1:UVX+thuDnxdRsi8jZKDSerIGJ+mxp2tYCPAF2MFzNUY=",
+    "h1:sQJefJ2aoB5RiCUae1dbbephmvdJJLAvoixrhT3jfos=",
   ]
 }
 

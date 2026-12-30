@@ -62,7 +62,7 @@ def test_live_unifi_roots_pin_the_patched_legacy_release() -> None:
     for path in (UNIFI_VERSIONS, GLUE_VERSIONS):
         source = path.read_text()
         assert 'source  = "filipowm/unifi"' in source
-        assert 'version = "= 1.1.0-dns-registration.1"' in source
+        assert 'version = "= 1.1.0-dns-registration.2"' in source
 
     baseline = (FIXTURE / "versions.tf").read_text()
     assert 'source  = "filipowm/unifi"' in baseline

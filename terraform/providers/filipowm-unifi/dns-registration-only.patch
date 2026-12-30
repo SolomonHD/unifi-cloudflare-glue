@@ -111,16 +111,18 @@ index 33946aa..b453f5e 100644
  
 diff --git a/internal/provider/user/resource_user_dns.go b/internal/provider/user/resource_user_dns.go
 new file mode 100644
-index 0000000..95eadab
+index 0000000..daf7fc3
 --- /dev/null
 +++ b/internal/provider/user/resource_user_dns.go
-@@ -0,0 +1,208 @@
+@@ -0,0 +1,247 @@
 +package user
 +
 +import (
 +	"context"
++	"encoding/json"
 +	"fmt"
 +	"net"
++	"net/netip"
 +	"regexp"
 +
 +	"github.com/filipowm/go-unifi/unifi"
@@ -144,6 +146,25 @@ index 0000000..95eadab
 +	Data []T `json:"data"`
 +}
 +
++type dnsClientRecord struct {
++	unifi.User
++	lastIP json.RawMessage
++}
++
++func (record *dnsClientRecord) UnmarshalJSON(body []byte) error {
++	var remembered struct {
++		LastIP json.RawMessage `json:"last_ip"`
++	}
++	if err := json.Unmarshal(body, &remembered); err != nil {
++		return err
++	}
++	if err := json.Unmarshal(body, &record.User); err != nil {
++		return err
++	}
++	record.lastIP = remembered.LastIP
++	return nil
++}
++
 +type dnsClientName struct {
 +	Name string `json:"name"`
 +}
@@ -165,8 +186,8 @@ index 0000000..95eadab
 +	return fmt.Errorf("UniFi client %s on site %s: %s", normalizeDNSClientMAC(target.mac), target.site, reason)
 +}
 +
-+func (target dnsClientTarget) read(ctx context.Context, c *base.Client, path, reason string) ([]unifi.User, error) {
-+	var result dnsClientResponse[unifi.User]
++func (target dnsClientTarget) read(ctx context.Context, c *base.Client, path, reason string) ([]dnsClientRecord, error) {
++	var result dnsClientResponse[dnsClientRecord]
 +	err := c.Get(ctx, "s/"+target.site+"/"+path, nil, &result)
 +	if err != nil || result.Meta.RC != "ok" || result.Data == nil {
 +		return nil, target.failure(reason)
@@ -186,7 +207,7 @@ index 0000000..95eadab
 +	if err != nil {
 +		return nil, err
 +	}
-+	var match *unifi.User
++	var match *dnsClientRecord
 +	for i := range users {
 +		candidate := &users[i]
 +		candidateMAC := normalizeDNSClientMAC(candidate.MAC)
@@ -218,12 +239,30 @@ index 0000000..95eadab
 +	if !matchesDNSClient(saved, match, mac) || !matchesDNSClient(current, match, mac) {
 +		return nil, target.failure("client identity could not be verified")
 +	}
++	ip := current[0].IP
++	if ip == "" {
++		// Only a successful, identity-matched stat/user row with an empty IP
++		// permits fallback to the verified saved client detail.
++		if err := json.Unmarshal(saved[0].lastIP, &ip); err != nil {
++			return nil, target.failure("remembered client IPv4 address could not be verified")
++		}
++		if len(match.lastIP) != 0 {
++			var rememberedIP string
++			if err := json.Unmarshal(match.lastIP, &rememberedIP); err != nil || rememberedIP != ip {
++				return nil, target.failure("remembered client IPv4 address could not be verified")
++			}
++		}
++	}
++	address, err := netip.ParseAddr(ip)
++	if err != nil || !address.Is4() || !address.IsGlobalUnicast() {
++		return nil, target.failure("client does not have a usable IPv4 address")
++	}
 +	saved[0].MAC = mac
-+	saved[0].IP = current[0].IP
-+	return &saved[0], nil
++	saved[0].IP = address.String()
++	return &saved[0].User, nil
 +}
 +
-+func matchesDNSClient(users []unifi.User, match *unifi.User, mac string) bool {
++func matchesDNSClient(users []dnsClientRecord, match *dnsClientRecord, mac string) bool {
 +	return len(users) == 1 && users[0].ID == match.ID &&
 +		users[0].SiteID == match.SiteID && normalizeDNSClientMAC(users[0].MAC) == mac
 +}
@@ -322,4 +361,136 @@ index 0000000..95eadab
 +		return "", target.failure("registration returned an unexpected client identity")
 +	}
 +	return client.ID, nil
++}
+diff --git a/internal/provider/user/resource_user_dns_test.go b/internal/provider/user/resource_user_dns_test.go
+new file mode 100644
+index 0000000..361eaea
+--- /dev/null
++++ b/internal/provider/user/resource_user_dns_test.go
+@@ -0,0 +1,126 @@
++package user
++
++import (
++	"context"
++	"encoding/json"
++	"maps"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++
++	"github.com/filipowm/terraform-provider-unifi/internal/provider/base"
++)
++
++func TestDNSClientRememberedIPv4(t *testing.T) {
++	const mac = "02:9d:2f:3c:87:68"
++	const ip = "192.168.50.190"
++
++	record := map[string]any{"_id": "verified-client", "site_id": "verified-site", "mac": mac}
++	tests := []struct {
++		name    string
++		active  map[string]any
++		saved   map[string]any
++		list    map[string]any
++		failAPI bool
++		noRow   bool
++		many    bool
++		want    string
++	}{
++		{name: "active address wins", active: map[string]any{"ip": "192.168.50.191"}, saved: map[string]any{"last_ip": ip}, want: "192.168.50.191"},
++		{name: "missing active address uses saved detail", saved: map[string]any{"last_ip": ip}, want: ip},
++		{name: "empty active address uses verified remembered address", active: map[string]any{"ip": ""}, saved: map[string]any{"last_ip": ip}, list: map[string]any{"last_ip": ip}, want: ip},
++		{name: "null active address uses verified remembered address", active: map[string]any{"ip": nil}, saved: map[string]any{"last_ip": ip}, want: ip},
++		{name: "list value alone is insufficient", list: map[string]any{"last_ip": ip}},
++		{name: "list and detail IP conflict", saved: map[string]any{"last_ip": ip}, list: map[string]any{"last_ip": "192.168.50.192"}},
++		{name: "nonempty invalid active address is not masked", active: map[string]any{"ip": "garbage"}, saved: map[string]any{"last_ip": ip}},
++		{name: "saved IPv6 is unsuitable for A record", saved: map[string]any{"last_ip": "2001:db8::1"}},
++		{name: "saved unspecified address is unsuitable", saved: map[string]any{"last_ip": "0.0.0.0"}},
++		{name: "saved broadcast address is unsuitable", saved: map[string]any{"last_ip": "255.255.255.255"}},
++		{name: "saved multicast address is unsuitable", saved: map[string]any{"last_ip": "224.0.0.1"}},
++		{name: "saved localhost address is unsuitable", saved: map[string]any{"last_ip": "127.0.0.1"}},
++		{name: "malformed last_ip is rejected", saved: map[string]any{"last_ip": 42}},
++		{name: "wrong saved client ID", saved: map[string]any{"_id": "other-client", "last_ip": ip}},
++		{name: "wrong saved site", saved: map[string]any{"site_id": "other-site", "last_ip": ip}},
++		{name: "wrong saved MAC", saved: map[string]any{"mac": "02:9d:2f:3c:87:69", "last_ip": ip}},
++		{name: "wrong active ID", active: map[string]any{"_id": "other-client"}, saved: map[string]any{"last_ip": ip}},
++		{name: "wrong active MAC", active: map[string]any{"mac": "02:9d:2f:3c:87:69"}, saved: map[string]any{"last_ip": ip}},
++		{name: "wrong active site", active: map[string]any{"site_id": "other-site"}, saved: map[string]any{"last_ip": ip}},
++		{name: "empty stat response is insufficient", noRow: true, saved: map[string]any{"last_ip": ip}},
++		{name: "ambiguous active row is rejected", many: true, saved: map[string]any{"last_ip": ip}},
++		{name: "active endpoint error is rejected", failAPI: true, saved: map[string]any{"last_ip": ip}},
++	}
++
++	for _, test := range tests {
++		t.Run(test.name, func(t *testing.T) {
++			withFields := func(fields map[string]any) map[string]any {
++				item := maps.Clone(record)
++				maps.Copy(item, fields)
++				return item
++			}
++
++			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++				if r.Method != "GET" {
++					t.Errorf("unexpected write method %s", r.Method)
++					http.NotFound(w, r)
++					return
++				}
++				w.Header().Set("Content-Type", "application/json")
++				rows := []map[string]any{}
++				switch r.URL.Path {
++				case "/":
++					_, _ = w.Write([]byte("{}"))
++					return
++				case "/proxy/network/api/s/default/stat/sysinfo":
++					rows = append(rows, map[string]any{"version": "11.1.65"})
++				case "/proxy/network/api/s/default/rest/user":
++					rows = append(rows, withFields(test.list))
++				case "/proxy/network/api/s/default/rest/user/verified-client":
++					rows = append(rows, withFields(test.saved))
++				case "/proxy/network/api/s/default/stat/user/" + mac:
++					if test.failAPI {
++						w.WriteHeader(http.StatusServiceUnavailable)
++						_, _ = w.Write([]byte(`{"meta":{"rc":"error"},"data":[]}`))
++						return
++					}
++					if !test.noRow {
++						rows = append(rows, withFields(test.active))
++					}
++					if test.many {
++						rows = append(rows, withFields(test.active))
++					}
++				default:
++					t.Errorf("unexpected request route %s", r.URL.Path)
++					http.NotFound(w, r)
++					return
++				}
++				if err := json.NewEncoder(w).Encode(map[string]any{
++					"meta": map[string]string{"rc": "ok"},
++					"data": rows,
++				}); err != nil {
++					t.Errorf("encode controller response: %v", err)
++				}
++			}))
++			defer server.Close()
++
++			c, err := base.NewClient(&base.ClientConfig{
++				APIKey:         "fixture-only",
++				URL:            server.URL,
++				Site:           "default",
++				HTTPConfigurer: func() http.RoundTripper { return server.Client().Transport },
++			})
++			if err != nil {
++				t.Fatalf("create client: %v", err)
++			}
++			client, err := (dnsClientTarget{site: "default", mac: mac}).lookup(context.Background(), c)
++			if test.want == "" {
++				if err == nil {
++					t.Fatal("unverified IP or identity accepted")
++				}
++				return
++			}
++			if err != nil || client == nil || client.IP != test.want {
++				t.Fatalf("lookup returned client=%+v error=%v, want IP %s", client, err, test.want)
++			}
++		})
++	}
 +}

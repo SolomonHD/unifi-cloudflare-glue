@@ -64,13 +64,15 @@ operator intent, not DNS verification. Separately authorized live acceptance
 must prove connector-internal origin resolution without a Cloudflare loop.
 
 For a full or UniFi-only operation, set `UNIFI_PROVIDER_PACKAGE` to the
-verified Linux amd64 ZIP for `filipowm/unifi` `1.1.0-dns-registration.1`.
+verified Linux amd64 ZIP for `filipowm/unifi` `1.1.0-dns-registration.2`.
 Dagger checks the ZIP checksum before Terraform initializes the locked provider
 from its local mirror. Use the matching ZIP and provider lock for the legacy
 fallback.
 
 The verified bundle is published at
-`ghcr.io/solomonhd/unifi-cloudflare-glue-provider@sha256:20683c0b43c871ca25d4f574301c0bb5aa20d43fdd310c77ddf24d44350c058b`.
+`ghcr.io/solomonhd/unifi-cloudflare-glue-provider@sha256:1dc18148f6e7edd52731f32e84312d776515ac7f2a7c27bbe939d0cec03bd8c4`.
+If the controller reports an empty active IP in DNS-only mode, the provider
+uses the verified remembered IPv4 for that same client.
 
 For an explicitly authorized remote-state read, the full-scope preview is:
 
