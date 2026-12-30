@@ -330,7 +330,7 @@ commands and direct Wasabi writes as well as applies. The exact published
 consumer pins, an exclusive production checkpoint and a fresh full-root
 baseline remain required before the community-provider handoff.
 
-### Published pins and production gate result
+### First published pins and recovery
 
 The operator confirmed a two-hour freeze for all other production state
 writes and authorized publication and cutover. The published consumer
@@ -389,9 +389,61 @@ edge when other configured client instances had yet to be imported.
 The module now permits a missing sibling during import while retaining
 the usable-IP precondition for an ordinary A-record plan. A staged CNAME
 keeps its configuration-derived FQDN when its corresponding A record is
-absent from the intermediate state. A full detached native import of the
-pilot client and its A record preserved all 25 Cloudflare and associated
-bindings and used only successful, scoped GETs.
+absent from the intermediate state. A detached native rehearsal used the
+full consumer root to import a client, its A record and a CNAME whose
+corresponding A record had not yet been imported. The 25 Cloudflare and
+associated bindings were identical. The relays recorded 14 UniFi and 6
+Cloudflare GETs, with zero write requests.
+
+The final matched community source is
+`bb9b477863056f416ca636500da071be8eda8a29` with the same published
+`0.70.2-dns-registration.1` GHCR digest. Native Dagger and KCL acquired that
+exact source, and the four remote generator outputs repeated the deployed
+intent byte for byte. The staged consumer passed source, generation and
+synthetic Secret checks.
+
+The full registered legacy preview `f4c12486-0c25-421a-9940-9959ffd77a2c`
+rechecked live Wasabi serial 89 with the `.2` fallback. It reported zero
+changes for both components and for outputs. The controller again confirmed
+the enabled pilot reservation, fixed address and assigned network. The
+[execution receipt](../../../docs/dagger-runtime-qualification.md#unifi-community-migration-baseline)
+records the exact consumer runtime.
+
+### Production ownership handoff
+
+On 2026-12-30, the operator's time-bounded write freeze and the coordinator's
+exclusive workstation lock covered normalization and ownership transfer. The
+coordinator verified the encrypted serial-89 checkpoint by decrypting it and
+checking the exact bytes. The private receipts retain the checkpoint checksum,
+lineage and backend generation identity. The adapter required native locks and
+checked lock release and generation at each command boundary.
+
+The reconciled receipt contains 73 legacy binding removals, six cached lookup
+removals and 73 community imports. Each command advanced the validated state
+generation by one. Wasabi serial 241 contains community bindings for all six
+clients and 67 UniFi DNS records. The 25 Cloudflare and associated addresses,
+object IDs, provider ownership and reviewed functional fields matched their
+pre-handoff projections. The native relays recorded 249 UniFi GETs and 146
+Cloudflare GETs and received zero requests outside their read allowlists.
+
+The full feature-consumer Dagger preview
+`055665d5-9491-484c-ab23-623b7dadcb4b` used the published community source
+and provider package. It returned zero additions, updates, destroys and
+output changes for the combined root. The coordinator rechecked the
+controller identities and the pilot's enabled reservation, address and
+network after the plan. The earlier failed legacy gate was recovered by
+restoring serial 88 exactly, before any community transfer. The separate
+sandbox fault injections exercised checkpoint restoration during all handoff
+phases.
+
+The matched Dagger and KCL inputs were published on the deployed downstream
+branch in [consumer commit 45030e9](https://github.com/SolomonHD/portainer-docker-compose/commit/45030e980f50a3eedd0388191b10a9905d4d2629).
+The consumer's 21 source, generation and synthetic Secret checks passed and
+preserved the deployed KCL intent. A separate full-root production preview
+`b1b8ed52-7135-41e2-96d8-63e20bef2658` from that exact commit reported zero
+additions, changes, destroys and output differences. Serial 241 and its
+backend generation matched the final import receipt before and after this
+preview. The native lock was absent at both checks.
 
 ## Goals / Non-Goals
 

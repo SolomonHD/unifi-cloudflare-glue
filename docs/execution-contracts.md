@@ -255,8 +255,10 @@ pins at `614c6aea5e2c92417e4e7d08882ccdcb4113eb33`. The downstream Homebox
 acceptance record also reports a full zero-drift preview for consumer revision
 `de2970854d1e9e57e3fea1c6e66d6689d31e559c`, after the consumer launcher moved
 to beta28. These are historical receipts from different runtime tuples.
-Current consumer zero drift under qualified read behavior remains a migration
-prerequisite, along with matched feature-consumer acceptance before merge.
+The [migration baseline receipt](dagger-runtime-qualification.md#unifi-community-migration-baseline)
+records the exact beta28 tuple and the full live zero-drift result with the
+corrected legacy provider. The matched community feature-consumer preview and
+the published consumer preview are separate migration acceptance checks.
 
 The provider branch retains its own guarded ownership migration, provider-read
 side-effect qualification and production handoff. The thin-Actions branch

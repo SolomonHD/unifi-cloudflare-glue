@@ -1,6 +1,6 @@
 ## 1. Prerequisites and Compatibility Discovery
 
-- [ ] 1.1 Record accepted hardening/normalized-provider evidence, repaired offline baseline, and the exact execution-foundation tuple in `docs/dagger-runtime-qualification.md` / `docs/execution-contracts.md` (beta27 engine digest, Python SDK full SHA, native KCL 0.12.4 checksum, Terraform 1.13.5 digest; no moving beta label); require the foundation's feature-consumer/production-read gates and verify the existing consumer baseline has a secret-safe zero-drift plan under qualified read behavior. This does not depend on `add-cloudflare-live-ci-canary` completion.
+- [x] 1.1 Record accepted hardening/normalized-provider evidence, repaired offline baseline, and the exact execution-foundation tuple in `docs/dagger-runtime-qualification.md` / `docs/execution-contracts.md` (beta27 engine digest, Python SDK full SHA, native KCL 0.12.4 checksum, Terraform 1.13.5 digest; no moving beta label); require the foundation's feature-consumer/production-read gates and verify the existing consumer baseline has a secret-safe zero-drift plan under qualified read behavior. This does not depend on `add-cloudflare-live-ci-canary` completion.
 - [x] 1.2 Pin and inspect exactly `ubiquiti-community/unifi` 0.65.0 schema and source for auth, `unifi_client`, IP attributes, DNS schema, import/site resolution, and Read calling `CreateClient` on missing clients; retain version-qualified evidence
 - [x] 1.3 Deliver a secret-free mapping table for every current resource, data source, attribute, output, and import identity and verify complete coverage against inventory
 - [x] 1.4 Qualify active/offline/null/stale `last_ip` in fixtures and separately authorized guarded production evidence, avoiding unsafe discovery imports; verify all production IPs are usable and match intended legacy semantics before removal
@@ -39,18 +39,18 @@
 ## 5. Production Ownership Handoff
 
 - [x] 5.1 Present rediscovered production targets, intended ownership-only effect, and import/refresh mutation risk; record separate operator authorization before state or potentially mutating provider operations
-- [ ] 5.2 Establish serialized maintenance ownership/writer exclusion and record encrypted checkpoint, version/checksum, counts, and Cloudflare functional projections; verify per-command lock and generation fencing evidence
+- [x] 5.2 Establish serialized maintenance ownership/writer exclusion and record encrypted checkpoint, version/checksum, counts, and Cloudflare functional projections; verify per-command lock and generation fencing evidence
 - [x] 5.3 Generate the production manifest twice, reconcile it with provider/API inventory, and require the expected client/DNS counts with zero unrelated addresses
-- [ ] 5.4 Recheck controller/site/object identity, remove only allowlisted legacy UniFi bindings, and import under target addresses; verify each phase receipt and authoritative resulting generation
-- [ ] 5.5 Compare pre/post Cloudflare addresses, IDs, provider ownership, and reviewed functional fields; verify no functional drift while recording explained metadata/serialization differences without raw byte-equality requirements
-- [ ] 5.6 Run the full consumer Dagger plan and require UniFi 0 add/0 change/0 destroy and Cloudflare 0 add/0 change/0 destroy
-- [ ] 5.7 On failed invariants, retain maintenance ownership, prove prior operation termination and reconcile state/remote effects; verify guarded checkpoint restoration and legacy zero drift only when safe, otherwise record explicit operator repair handover without claiming automatic remote rollback
+- [x] 5.4 Recheck controller/site/object identity, remove only allowlisted legacy UniFi bindings, and import under target addresses; verify each phase receipt and authoritative resulting generation
+- [x] 5.5 Compare pre/post Cloudflare addresses, IDs, provider ownership, and reviewed functional fields; verify no functional drift while recording explained metadata/serialization differences without raw byte-equality requirements
+- [x] 5.6 Run the full consumer Dagger plan and require UniFi 0 add/0 change/0 destroy and Cloudflare 0 add/0 change/0 destroy
+- [x] 5.7 On failed invariants, retain maintenance ownership, prove prior operation termination and reconcile state/remote effects; verify guarded checkpoint restoration and legacy zero drift only when safe, otherwise record explicit operator repair handover without claiming automatic remote rollback
 
 ## 6. Feature and Consumer Acceptance
 
 - [x] 6.1 Run Terraform formatting/validation, Python tests, KCL schema/generator tests, Dagger tests, integration rehearsal, and secret-disclosure scans
-- [ ] 6.2 Coordinate matched immutable Dagger/KCL feature pins with consumer change `adopt-modernized-dns-dagger-workspace` and verify qualified feature acceptance before merge, separately from later production-pin promotion
-- [ ] 6.3 Verify separately authorized downstream production zero drift from the accepted published pin under qualified read behavior and retain sanitized migration evidence; record this gate separately from pre-merge feature acceptance
+- [x] 6.2 Coordinate matched immutable Dagger/KCL feature pins with consumer change `adopt-modernized-dns-dagger-workspace` and verify qualified feature acceptance before merge, separately from later production-pin promotion
+- [x] 6.3 Verify separately authorized downstream production zero drift from the accepted published pin under qualified read behavior and retain sanitized migration evidence; record this gate separately from pre-merge feature acceptance
 - [x] 6.5 Run `openspec validate migrate-to-ubiquiti-community-unifi --strict` and `git diff --check`
 
 ## Closeout

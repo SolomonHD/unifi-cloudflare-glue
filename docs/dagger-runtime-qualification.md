@@ -677,3 +677,23 @@ new runtime-compatibility capability needs creation, with its authored Purpose
 and four requirements preserved. No unrelated main-spec debt or canary change
 is included. No release, tag, production effect, consumer repin or unrelated
 worktree cleanup is authorized by this closeout.
+
+## UniFi community migration baseline
+
+On 2026-12-30 the full registered consumer preview
+`f4c12486-0c25-421a-9940-9959ffd77a2c` confirmed zero added, changed or
+destroyed resources and zero output changes at Wasabi state serial 89.
+It used legacy provider `filipowm/unifi` `1.1.0-dns-registration.2` and
+matched Dagger and KCL source `d799eaa6f3a78aafe69f23bcee3a0121bd05067b`.
+The corrected read uses the verified remembered IPv4 when the active
+lookup has no IP. The controller still reported the enabled pilot
+reservation, address and network.
+
+The consumer ran on Dagger `1.0.0-beta.28` with CLI SHA-256
+`d0f8648c48418fe23773da40879f98d5db03b0d86d0ab4308174a42ad043300f` and
+engine digest `sha256:06d04ebed5f4042a0aad7fcff7dd3734bc06f9f994a7338e0138326c9605fb5c`.
+The SDK remained `9394f7454139f1ee2ca35be20e585b1e54f06cc2` with the
+beta24 generated API view. KCL 0.12.4 used archive SHA-256
+`01dc1d8914ed8fdfac7e8b34cc155227cf7f155ef8760f741f35b0f8529f08ca`.
+The Terraform 1.13.5 image digest was
+`sha256:6bbb82d575aa7bd4f0a2c6e3a0838ab9590426c08a71d7a2783643f01004d356`.
