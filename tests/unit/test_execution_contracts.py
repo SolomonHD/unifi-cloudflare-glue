@@ -16,6 +16,8 @@ sys.path.insert(0, str(ROOT / "src/main"))
 
 from execution import (
     CLOUDFLARE_QUERY,
+    LEGACY_PROVIDER_SOURCE,
+    LEGACY_PROVIDER_ZIP_SHA256,
     parse_api_response,
     plan_counts,
     prepare_root,
@@ -116,8 +118,12 @@ def test_common_preparation_retains_sibling_module_layout(scope, root):
     ctr.with_directory.return_value = ctr
     ctr.with_workdir.return_value = ctr
     ctr.with_new_file.return_value = ctr
+    ctr.with_file.return_value = ctr
+    ctr.with_exec.return_value = ctr
+    ctr.with_env_variable.return_value = ctr
+    package = Mock() if scope != "cloudflare" else None
     with patch("execution.terraform_runtime", return_value=ctr):
-        result, path = prepare_root(dag, "qualified-image", root, "s3")
+        result, path = prepare_root(dag, "qualified-image", root, "s3", package)
     assert result is ctr
     assert path == "/module/" + root
     dag.current_module.return_value.source.return_value.directory.assert_called_once_with(
@@ -128,6 +134,20 @@ def test_common_preparation_retains_sibling_module_layout(scope, root):
     )
     ctr.with_workdir.assert_called_once_with(path)
     assert any(c.args[0] == path + "/backend.tf" for c in ctr.with_new_file.call_args_list)
+    if scope == "cloudflare":
+        ctr.with_file.assert_not_called()
+        ctr.with_exec.assert_not_called()
+    else:
+        assert f"/{LEGACY_PROVIDER_SOURCE}/" in ctr.with_file.call_args.args[0]
+        assert ctr.with_file.call_args.args[1] is package
+        assert ctr.with_exec.call_args.args[0][:2] == ["sha256sum", "-c"]
+        assert any(
+            LEGACY_PROVIDER_ZIP_SHA256 in c.args[1] for c in ctr.with_new_file.call_args_list
+        )
+        cli = next(
+            c.args[1] for c in ctr.with_new_file.call_args_list if c.args[0].endswith(".tfrc")
+        )
+        assert f'exclude = ["{LEGACY_PROVIDER_SOURCE}"]' in cli
 
 
 @pytest.mark.parametrize(

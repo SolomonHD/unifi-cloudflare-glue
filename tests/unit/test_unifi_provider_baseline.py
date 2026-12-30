@@ -58,11 +58,15 @@ def test_dns_keys_remain_static_while_ip_uses_dependent_read() -> None:
     assert "if contains(keys(local.devices_with_found_macs)" not in source
 
 
-def test_all_unifi_constraints_select_reviewed_v1_1_baseline() -> None:
-    for path in (UNIFI_VERSIONS, GLUE_VERSIONS, FIXTURE / "versions.tf"):
+def test_live_unifi_roots_pin_the_patched_legacy_release() -> None:
+    for path in (UNIFI_VERSIONS, GLUE_VERSIONS):
         source = path.read_text()
         assert 'source  = "filipowm/unifi"' in source
-        assert 'version = "~> 1.1.0"' in source
+        assert 'version = "= 1.1.0-dns-registration.1"' in source
+
+    baseline = (FIXTURE / "versions.tf").read_text()
+    assert 'source  = "filipowm/unifi"' in baseline
+    assert 'version = "~> 1.1.0"' in baseline
 
 
 def test_disposable_fixture_is_confined_to_safe_namespace() -> None:

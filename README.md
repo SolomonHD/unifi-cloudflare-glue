@@ -63,6 +63,15 @@ Public-zone membership alone is not proof of a loop. The declaration expresses
 operator intent, not DNS verification. Separately authorized live acceptance
 must prove connector-internal origin resolution without a Cloudflare loop.
 
+For a full or UniFi-only operation, set `UNIFI_PROVIDER_PACKAGE` to the
+verified Linux amd64 ZIP for `filipowm/unifi` `1.1.0-dns-registration.1`.
+Dagger checks the ZIP checksum before Terraform initializes the locked provider
+from its local mirror. Use the matching ZIP and provider lock for the legacy
+fallback.
+
+The verified bundle is published at
+`ghcr.io/solomonhd/unifi-cloudflare-glue-provider@sha256:20683c0b43c871ca25d4f574301c0bb5aa20d43fdd310c77ddf24d44350c058b`.
+
 For an explicitly authorized remote-state read, the full-scope preview is:
 
 ```bash
@@ -70,6 +79,7 @@ bash scripts/dagger-qualified.sh api call -m . plan \
   --kcl-source=./kcl \
   --unifi-url=https://unifi.local:8443 \
   --unifi-api-key=env://UNIFI_API_KEY \
+  --unifi-provider-package="$UNIFI_PROVIDER_PACKAGE" \
   --cloudflare-token=env://CF_TOKEN \
   --cloudflare-account-id=your-account-id \
   --zone-name=example.com \

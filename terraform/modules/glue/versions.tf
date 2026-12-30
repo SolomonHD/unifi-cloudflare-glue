@@ -12,7 +12,7 @@ terraform {
   required_providers {
     unifi = {
       source  = "filipowm/unifi"
-      version = "~> 1.1.0"
+      version = "= 1.1.0-dns-registration.1"
     }
     cloudflare = {
       source  = "cloudflare/cloudflare"
