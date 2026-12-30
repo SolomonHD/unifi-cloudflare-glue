@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Breaking Changes
 
+- UniFi and full Terraform roots use the locked `ubiquiti-community/unifi`
+  `0.70.2-dns-registration.1` provider. Dagger callers pass the
+  [qualified ZIP](terraform/providers/ubiquiti-community-unifi/README.md#published-package)
+  with `--unifi-provider-package`. Existing UniFi bindings require the
+  [guarded state handoff](openspec/changes/migrate-to-ubiquiti-community-unifi/design.md#migration-plan).
+  The `dns_registration_only` resource mode preserves controller-owned DHCP
+  reservations during client registration and name updates.
+
 - **Removed `--no-cache` flag from all Dagger functions:**
   - The `no_cache` boolean parameter has been removed from: `deploy()`, `plan()`, `destroy()`, `test_integration()`
   - **Why:** Dagger's function-level caching is extremely aggressive. The `no_cache` boolean flag became part of the cache key itself, meaning `no_cache=True` would still return cached results from previous runs with the same flag. This made the flag ineffective for its intended purpose.

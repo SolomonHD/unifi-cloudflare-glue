@@ -27,7 +27,7 @@ Production ownership transfer MUST use Terraform state removal plus provider-sup
 #### Scenario: Production resource changes provider ownership
 - **WHEN** a legacy UniFi binding is transferred
 - **THEN** the remote object MUST remain continuously present
-- **AND** the target resource MUST be imported by normalized MAC or `site:id`
+- **AND** the target client MUST use `dns-registration:<normalized MAC>` and a DNS record MUST use `site:id` as its import identity
 - **AND** controller/site/object checks MUST stop missing-object or wrong-site execution before potentially mutating provider reads/imports
 
 ### Requirement: Post-import plan is a hard gate
